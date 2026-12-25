@@ -44,4 +44,4 @@ Update installed builds without uninstalling or reinstalling:
 
 Outputs:
 - Standalone folder: `dist\PrismPDFStudio\PrismPDFStudio.exe`
-- Windows Installer: `dist_installer\PrismPDFStudio_Setup_1.1.0.exe`
+- Windows Installer: `dist_installer\PrismPDFStudio_Setup_1.2.0.exe`
