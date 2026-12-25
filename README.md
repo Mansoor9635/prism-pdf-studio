@@ -1,47 +1,179 @@
 # PrismPDF Studio
 
-A native, 100% offline Windows desktop PDF suite built with a **Drafting Folio** precision paper engineering design language (Drafting Light & Carbon Slate dark themes), covering all **43 PDF tools**, Sejda-style click-to-edit inline text editing with font detection, viewport-virtualized rendering, and built-in **GitHub Releases in-place updates**.
+A native, 100% offline **Windows 11 desktop PDF viewer, editor, and converter** built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, and a calm **Windows 11 Fluent Design** interface.
 
-## Key Highlights
+PrismPDF Studio combines a complete **43-tool PDF suite** (inspired by Sejda's workflows) with **Sejda-compatible click-to-edit inline text editing**, multi-document tabs, off-thread cancellable search, viewport virtualization for 500+ page files, and a built-in **GitHub Releases in-place auto-updater**.
 
-- **Precision Drafting Folio UI:** Petrol-teal ink accent, warm brass unsaved indicators, fine 1px hairlines, corner registration marks, tabular numerals, reduced-motion support, and solid-backed native Windows caption integration (active/inactive window state + crisp DWM Mica frame).
-- **Sejda-Style Inline Text Editor:** Click any PDF text directly to detect its exact font family/size/weight/color, sample background color cleanly via `.text-cover`, edit in-place, embed document fonts or choose any local Windows font, and apply changes using `fill=None` text redaction.
-- **Performance & Virtualization:** Pooled `pymupdf.Document` handles, 64 MB byte-budgeted LRU render cache with explicit `release_doc()` cleanup, and `IntersectionObserver` virtualization for both main canvas pages and left-rail thumbnails.
-- **Keyboard-First Workstation:** `Ctrl+O` open, `Ctrl+K` command palette, `Ctrl+S` save edits, `Ctrl+F` document search with bounding-box highlights, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Ctrl+±/0` zoom, `Delete` remove object, `Arrow`/`Shift+Arrow` nudge, `Esc` dismiss.
-- **All 43 PDF Tools Included:** Edit & Sign, Fill & Sign, Form Builder (+ Auto-Detect), Merge, Alternate & Mix, Organize, Delete/Extract/Split (Pages, Bookmarks, Half, Size, Text), Compress, Deskew, Offline Neural OCR (RapidOCR ONNX), Protect/Unlock, Watermark, Flatten, PDF↔Word/Excel/PPT/JPG/Text/HTML, Bates, Bookmarks, Crop, Metadata, Extract Images, Flip, Grayscale, Header & Footer, N-up, Page Numbers, Rename, Repair, Resize, Rotate, Remove Annotations.
+---
 
-## In-App GitHub Releases Updater
+## Key Features
 
-Update installed builds without uninstalling or reinstalling:
+### Windows 11 Fluent Interface (v1.2.0)
+- **Content-first neutral design:** `Segoe UI Variable` typography (`12 / 14 / 16 / 20 px`, regular/semibold), strict `4px` spacing grid, `4px` control / `8px` dialog radii, single Fluent Blue accent (`#0F6CBD` light / `#479EF5` dark), zero decorative gradients or emoji icons.
+- **117 offline Microsoft Fluent System Icons** bundled locally (`prism_pdf/web/assets/fluent-icons.js`, MIT licensed, ~87 KB).
+- **4 Theme Modes:** **System** (follows Windows `prefers-color-scheme` and `forced-colors`), **Light**, **Dark**, and **High Contrast**, plus **Reduce motion** support (`prefers-reduced-motion` + in-app toggle).
+- **Slim 36px Tabbed Titlebar:** Open multiple PDFs side-by-side in tabs (`Ctrl+Tab`, `Ctrl+W`, middle-click close, deduplicated reopen) with per-tab scroll/zoom/undo preservation and unsaved-changes indicators & close guards.
+- **Compact Grouped Responsive Toolbar:** `View`, `Annotate`, `Edit`, `Organise pages`, and `Sign` groups with pinned `Save` (`Ctrl+S`) and `⋯` overflow menu so controls remain reachable even at `1024×680`.
+- **Collapsible Left Panel:** `Thumbnails` (lazy virtualized), `Bookmarks`, `Search` (off-thread cancellable with bounding-box highlights), `Comments` (existing PDF annotations + pending comments with jump/delete), and `Attachments`.
+- **Contextual Right Panel:** Hidden when reading; automatically opens only when an object, shape, form field, or whiteout is selected.
+- **Native Windows Integration:** Frameless DWM Mica chrome, active/inactive titlebar states, drag-and-drop from File Explorer, native `QPrintDialog` (`Ctrl+P`), and custom right-click context menus.
 
-1. Push this repository to GitHub (a ready-to-use GitHub Actions workflow is included at `.github/workflows/release.yml`).
-2. Tag and push a new version, for example:
-   ```powershell
-   git tag v1.2.0
-   git push origin v1.2.0
-   ```
-   The workflow automatically runs `pytest`, updates the version number in `prism_pdf/__init__.py` and `installer/prism_pdf.iss`, builds the PyInstaller bundle, compiles `PrismPDFStudio_Setup_<version>.exe` via Inno Setup 6, generates its `.sha256` checksum, and publishes a GitHub Release.
-3. Inside **PrismPDF Studio → Settings & Updates**, enter your repository (`owner/repo` or GitHub URL) — plus an optional personal access token if the repository is private — and click **Check Now**.
-4. When a newer release is available, click **Download & Verify Update**, then **Install & Restart**. The Inno Setup installer upgrades in-place over the existing install directory using the shared `AppId` and restarts the app automatically.
+### Sejda-Style Inline Text Editor & Font Engine
+- Click any existing PDF text span directly to edit it in place — automatically detects **font family, font size, bold, italic, and color**.
+- Extracts embedded PDF fonts as live `@font-face` rules (when a usable `cmap` table exists) and indexes local Windows fonts via **fontTools** for exact visual fidelity.
+- Samples surrounding background pixels via `.text-cover` so editing text over colored banners preserves the background cleanly.
+- Applies in-place edits using PyMuPDF **`fill=None` text redaction** (removing only targeted glyphs while preserving vector shapes and adjacent lines), with automatic fallback to `seguisym.ttf` for Unicode symbols such as `✓`.
 
-## Running from Source
+### Complete 43-Tool Catalog
+| Category | Included Tools |
+|---|---|
+| **Edit & Sign (4)** | PDF Editor, Fill & Sign, Create Forms (with Auto-Detect Fields), Delete Pages |
+| **Merge & Organize (3)** | Merge (Files/Pages view, duplex padding, TOC, bookmarks, form merging), Alternate & Mix, Organize |
+| **Split & Extract (6)** | Split by Pages (4 modes incl. visual scissors), Extract Pages, Split by Bookmarks, Split in Half (vertical/horizontal, RTL), Split by Size, Split by Text (region/regex) |
+| **Compress & Scans (3)** | Compress (quality, PPI, grayscale, font subsetting), Deskew (auto angle correction), Offline Neural OCR (RapidOCR ONNX → searchable PDF + `.txt`) |
+| **Security (4)** | Protect (AES-256/128 + permissions), Unlock, Watermark (text/image/tiled + live preview), Flatten (vector / print-and-scan) |
+| **Convert from PDF (5)** | PDF to Word (`.docx`), PDF to Excel (`.xlsx`/`.csv` with table preview), PDF to PPT (`.pptx`), PDF to JPG / PNG / WebP / TIFF, PDF to Text (`.txt`) |
+| **Convert to PDF (3)** | HTML to PDF (Chromium print engine), JPG / Images to PDF, Word to PDF (MS Word COM or offline fallback) |
+| **Page & Others (15)** | Bates Numbering, Create Bookmarks (+ heading auto-detect), Crop (+ auto-trim), Edit Metadata, Extract Images, Flip, Grayscale, Header & Footer (6 zones), N-up, Page Numbers, Rename, Repair, Resize, Rotate, Remove Annotations |
 
-```powershell
-.venv\Scripts\python.exe run_app.py
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+O` | Open PDF document in a new tab |
+| `Ctrl+K` | Open quick command & tool palette |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle open tabs |
+| `Ctrl+W` | Close active tab (prompts if unsaved) |
+| `Ctrl+S` | Save edits to PDF |
+| `Ctrl+Shift+S` | Save As… |
+| `Ctrl+P` | Print active PDF (native Windows print dialog) |
+| `Ctrl+F` | Open Search panel (async background search) |
+| `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / Redo |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / Zoom out / Reset 100% |
+| `Arrow` / `Shift+Arrow` | Nudge selected object by 1 pt / 10 pt |
+| `Delete` / `Backspace` | Remove selected object |
+| `Esc` | Dismiss dialog, popover, or active inline text edit |
+
+---
+
+## Architecture
+
+```text
+PrismPDF Studio/
+├── run_app.py                     # PyInstaller entry point
+├── prism_pdf/
+│   ├── __init__.py                # APP_NAME, APP_VERSION, DEFAULT_GITHUB_REPO
+│   ├── main.py                    # QApplication bootstrap & HiDPI config
+│   ├── shell_window.py            # Frameless DWM window, prism:// scheme, drop filter, HTML->PDF printer
+│   ├── bridge.py                  # QWebChannel RPC bridge (lazy imports, async search/jobs, print)
+│   ├── catalog.py                 # Authoritative 43-tool catalog
+│   ├── updater.py                 # GitHub Releases updater (semver, SHA-256, silent Inno Setup upgrade)
+│   ├── win_glass.py               # Windows 11 DWM Mica / rounded corners / dark frame sync
+│   ├── engine/
+│   │   ├── common.py              # Pooled DocumentCache, 64 MB LRU, render seq cancel, AppDataStore
+│   │   ├── dispatcher.py          # Lazy-importing unified dispatcher for all 43 tools
+│   │   ├── editor_engine.py       # Span extraction, redaction edits, forms, find & replace
+│   │   ├── font_manager.py        # Embedded PDF font extraction + Windows font registry
+│   │   ├── merge_split.py         # Merge, mix, organize, delete, extract, all split modes
+│   │   ├── compress_scan.py       # Compress, OpenCV deskew, RapidOCR neural OCR
+│   │   ├── security.py            # Encrypt, unlock, watermark, flatten
+│   │   ├── convert_from.py        # PDF -> DOCX / XLSX / CSV / PPTX / images / TXT
+│   │   ├── convert_to.py          # Images / Word -> PDF
+│   │   └── page_tools.py          # Bates, bookmarks, crop, metadata, flip, gray, HF, N-up, rename, repair, resize, rotate, annots
+│   └── web/
+│       ├── index.html             # Tabbed titlebar, viewport, dialogs, context menu
+│       ├── assets/fluent-icons.js # Bundled offline Microsoft Fluent System Icons subset (MIT)
+│       ├── styles/                # design-tokens.css, shell.css, workspace.css
+│       └── js/                    # app.js, bridge-client.js, catalog-data.js, pdf-editor.js, visual-tools.js, tool-runner.js
+├── installer/
+│   ├── make_icons.py              # Generates prism_pdf.ico & prism_pdf.png
+│   ├── prism_pdf.spec             # PyInstaller bundle spec
+│   ├── prism_pdf.iss              # Inno Setup 6 in-place upgrade installer
+│   └── build.ps1                  # One-command build helper
+├── tests/
+│   ├── test_all_43_tools.py       # End-to-end tests across all 43 PDF tools
+│   ├── test_text_editor_fonts.py  # Windows font registry & embedded PDF font tests
+│   └── test_updater.py            # Updater semver, asset picker, mock API & SHA-256 tests
+└── .github/workflows/release.yml  # Tag-triggered CI build + Inno Setup + SHA-256 GitHub Release
 ```
 
-## Running Automated Tests
+---
 
+## Performance Summary (v1.2.0 Measured Benchmarks)
+
+- **Cold start (installed `.exe` → `HWND` + title):** `3.57 s` (v1.1.0) → **`2.34 s`** (v1.2.0) via lazy engine imports.
+- **`dispatch` module import:** `1,828.9 ms` → **`225.7 ms`** (8× faster).
+- **500-page PDF (`457 KB`, 10 TOC chapters):**
+  - `inspect_pdf()`: `40.9 ms`
+  - Engine first-page render (115 DPI): `35.0 ms`
+  - Live WebEngine DOM virtualization: **`2 / 500`** canvas images & **`4 / 500`** thumbnails hydrated
+  - Full-document search: async off-thread with progress % and `Cancel` button
+  - Full save (`garbage=3, deflate=True`): `62.3 ms`
+- **250-page PDF memory release:** Peak `69.1 MB` → **`53.0 MB`** after closing (`0` retained cache items).
+
+---
+
+## Getting Started (From Source)
+
+### Prerequisites
+- Windows 10 / 11 (x64)
+- Python 3.11+ (tested on Python 3.14)
+- Optional: [Inno Setup 6](https://jrsoftware.org/isinfo.php) (to build the Windows installer)
+- Optional: Microsoft Word (used automatically for `.docx` → PDF when installed; offline fallback otherwise)
+
+### Setup & Run
 ```powershell
-.venv\Scripts\python.exe -m pytest -v tests\
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install PySide6 pymupdf pillow pypdf python-docx python-pptx openpyxl pdfplumber mammoth rapidocr onnxruntime opencv-python-headless numpy shapely pyclipper fonttools requests packaging psutil comtypes pyinstaller pytest
+
+.\.venv\Scripts\python.exe run_app.py
 ```
 
-## Building Windows Executable & Installer
+### Run Tests
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v tests\
+```
+> **Note:** On headless/sandboxed Windows job objects where Chromium sandboxing is restricted, set `$env:QTWEBENGINE_DISABLE_SANDBOX = "1"` (or `$env:PRISM_NO_SANDBOX = "1"` for the built `.exe`). Normal desktop launches require no environment flags.
+
+---
+
+## Building the Windows Installer
 
 ```powershell
 .\installer\build.ps1
 ```
-
+Or manually:
+```powershell
+.\.venv\Scripts\pyinstaller.exe --noconfirm --clean .\installer\prism_pdf.spec
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\installer\prism_pdf.iss
+```
 Outputs:
-- Standalone folder: `dist\PrismPDFStudio\PrismPDFStudio.exe`
-- Windows Installer: `dist_installer\PrismPDFStudio_Setup_1.2.0.exe`
+- Standalone app bundle: `dist\PrismPDFStudio\PrismPDFStudio.exe`
+- Local Windows installer: `dist_installer\PrismPDFStudio_Setup_1.2.0.exe`
+
+---
+
+## In-App GitHub Releases Auto-Updater
+
+PrismPDF Studio can update itself **in place** without uninstalling or reinstalling:
+
+1. Push a version tag to GitHub:
+   ```powershell
+   git tag v1.2.1
+   git push origin v1.2.1
+   ```
+2. GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) automatically runs `pytest`, syncs the version from the tag into `prism_pdf/__init__.py` and `installer/prism_pdf.iss`, builds the PyInstaller bundle, compiles the Inno Setup installer, computes its `.sha256`, and publishes a GitHub Release.
+3. Open **PrismPDF Studio → Settings & Updates**, set the repository to `Mansoor9635/prism-pdf-studio` (plus an optional personal access token if the repo is private), and click **Check**.
+4. When a newer release appears, click **Download & Verify**, then **Install & Restart**. Inno Setup silently upgrades the existing install directory using the shared `AppId` (`{7E4C9A82-1D44-4B9E-8F20-91A2B3C4D5E6}`) and relaunches the app.
+
+---
+
+## Privacy & Offline Guarantee
+- **Zero cloud uploads:** All PDF editing, OCR, conversion, and rendering run locally on your machine.
+- **No analytics or telemetry:** Network access occurs only if you click **Check** / enable startup checks for GitHub Releases, or convert an explicit web URL with **HTML to PDF**.
+
+## License & Third-Party Notices
+- Bundled UI icons are a local subset of **Microsoft Fluent System Icons** (MIT License).
+- PDF rendering and manipulation powered by **PyMuPDF**, **Qt / PySide6**, **fontTools**, **RapidOCR / ONNX Runtime**, **OpenCV**, **Pillow**, **python-docx**, **python-pptx**, **openpyxl**, **pdfplumber**, and **pypdf**.
