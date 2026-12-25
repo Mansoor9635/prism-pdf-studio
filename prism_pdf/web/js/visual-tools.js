@@ -50,7 +50,7 @@ window.PrismVisualTools = (() => {
           const row = document.createElement("div");
           row.className = "file-row";
           row.innerHTML = `
-            <img src="${await call("getPageUrl", it.info.path, 0, 72, 0)}" style="width:42px;height:54px;object-fit:contain;background:#fff;border-radius:6px;" />
+            <img src="${await call("getPageUrl", it.info.path, 0, 72, 0)}" style="width:42px;height:54px;object-fit:contain;background:var(--paper-bg);border-radius:6px;" />
             <div class="file-row-meta">
               <div class="file-row-name">${escHtml(it.info.name)}</div>
               <div class="file-row-sub">${it.info.pageCount} page(s) · ${fmtBytes(it.info.sizeBytes)}</div>
@@ -257,7 +257,7 @@ window.PrismVisualTools = (() => {
         card.draggable = true;
         card.innerHTML = `
           <div class="thumb-img-wrap">
-            ${pg.blank ? `<span style="color:#94a3b8;font-size:12px;">Blank Page</span>` : `<img src="${await call("getPageUrl", pg.sourcePath, pg.pageIndex, 96, pg.rotation)}" />`}
+            ${pg.blank ? `<span style="color:var(--paper-muted);font-size:12px;">Blank Page</span>` : `<img src="${await call("getPageUrl", pg.sourcePath, pg.pageIndex, 96, pg.rotation)}" />`}
           </div>
           <div class="thumb-foot">
             <span>#${idx + 1}</span>
@@ -536,10 +536,10 @@ window.PrismVisualTools = (() => {
       stage.innerHTML = `
         <div class="field-row" style="justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;">
           <div class="field-row">
-            <button class="pill-toggle" id="rAllLeft">All ↺ 90°</button>
-            <button class="pill-toggle" id="rAllRight">All ↻ 90°</button>
-            <button class="pill-toggle" id="rOdd">Odd ↻ 90°</button>
-            <button class="pill-toggle" id="rEven">Even ↻ 90°</button>
+            <button class="pill-toggle" id="rAllLeft">All -90°</button>
+            <button class="pill-toggle" id="rAllRight">All +90°</button>
+            <button class="pill-toggle" id="rOdd">Odd +90°</button>
+            <button class="pill-toggle" id="rEven">Even +90°</button>
             <button class="pill-toggle" id="rReset">Reset</button>
           </div>
         </div>
@@ -692,7 +692,7 @@ window.PrismVisualTools = (() => {
     const info = filesInfo[0];
     const url = await call("getPageUrl", info.path, 0, 120, 0);
     const state = {
-      type: "text", text: "CONFIDENTIAL", fontSize: 42, color: "#64748b",
+      type: "text", text: "CONFIDENTIAL", fontSize: 42, color: "var(--paper-muted)",
       opacity: 0.35, angle: -35, position: "center", layer: "over", pages: "all", imagePath: "",
     };
 
@@ -790,7 +790,7 @@ window.PrismVisualTools = (() => {
       <div style="text-align:center;">
         <div class="canvas-stage-wrap" style="max-width:480px;">
           <img class="page-bg" src="${url}" />
-          <div id="hfOverlay" style="position:absolute;inset:14px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;font-size:11px;color:#334155;">
+          <div id="hfOverlay" style="position:absolute;inset:14px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;font-size:11px;color:var(--paper-ink);">
             <div style="display:flex;justify-content:space-between;"><span id="pvHL"></span><span id="pvHC"></span><span id="pvHR"></span></div>
             <div style="display:flex;justify-content:space-between;"><span id="pvFL"></span><span id="pvFC"></span><span id="pvFR"></span></div>
           </div>
@@ -1223,7 +1223,7 @@ window.PrismVisualTools = (() => {
 
   function renderHtmlToPdf(stage, sidebar, filesInfo, onSubmit) {
     let mode = filesInfo.length ? "file" : "code";
-    const defaultHtml = `<!DOCTYPE html>\n<html>\n<head>\n  <style>body{font-family:'Segoe UI',sans-serif;padding:36px;color:#0f172a}h1{color:#0284c7}</style>\n</head>\n<body>\n  <h1>PrismPDF Report</h1>\n  <p>Rendered crisply with Chromium offline print engine.</p>\n</body>\n</html>`;
+    const defaultHtml = `<!DOCTYPE html>\n<html>\n<head>\n  <style>body{font-family:'Segoe UI',sans-serif;padding:36px;color:var(--paper-ink)}h1{color:var(--accent)}</style>\n</head>\n<body>\n  <h1>PrismPDF Report</h1>\n  <p>Rendered crisply with Chromium offline print engine.</p>\n</body>\n</html>`;
     stage.innerHTML = `
       <div class="radio-pills" style="margin-bottom:12px;">
         <button class="pill-toggle ${mode === "code" ? "active" : ""}" id="hModeCode">HTML Code</button>
@@ -1247,7 +1247,7 @@ window.PrismVisualTools = (() => {
         w.innerHTML = `
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
             <textarea id="hCode" class="field-input" rows="16" style="font-family:var(--font-mono);font-size:12px;">${escHtml(defaultHtml)}</textarea>
-            <iframe id="hPrev" style="width:100%;height:340px;background:#fff;border-radius:10px;border:1px solid var(--border-subtle);"></iframe>
+            <iframe id="hPrev" style="width:100%;height:340px;background:var(--paper-bg);border-radius:10px;border:1px solid var(--border-subtle);"></iframe>
           </div>
         `;
         const ta = w.querySelector("#hCode"), ifr = w.querySelector("#hPrev");

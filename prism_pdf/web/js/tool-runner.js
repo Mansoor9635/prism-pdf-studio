@@ -1,7 +1,7 @@
-/* Unified tool workflow runner: Dropzone -> Visual/Batch Workspace -> Progress -> Results & Chaining */
+/* Unified tool workflow runner: Dropzone -> Visual/Batch Workspace -> Cancellable Progress -> Results */
 
 window.PrismRunner = (() => {
-  const { call, runTool, toast, escHtml, fmtBytes } = window.PrismClient;
+  const { call, runTool, cancelJob, toast, escHtml, fmtBytes } = window.PrismClient;
   const { iconSvg, TOOL_SCHEMAS } = window.PrismCatalogUI;
   const VT = window.PrismVisualTools;
 
@@ -26,6 +26,10 @@ window.PrismRunner = (() => {
       state.step = "workspace";
     }
 
+    function updateTab(patch) {
+      if (context.updateTab) context.updateTab(patch);
+    }
+
     function render() {
       if (state.step === "landing") renderLanding();
       else if (state.step === "workspace") renderWorkspace();
@@ -35,29 +39,26 @@ window.PrismRunner = (() => {
       if (!paths || !paths.length) return;
       const inspected = await call("inspectFiles", JSON.stringify(paths));
       const valid = inspected.filter((f) => !f.error);
-      inspected.filter((f) => f.error).forEach((f) => toast(`${f.name}: ${f.error}`, "error"));
+      inspected.filter((f) => f.error).forEach((f) =>
+        toast(`Could not open ${f.name}: ${f.error}. Check the file format and try again.`, "error", 5000)
+      );
       if (!valid.length) return;
 
-      if (tool.multiple) {
-        state.filesInfo = [...state.filesInfo, ...valid];
-      } else {
-        releaseFiles(state.filesInfo);
-        state.filesInfo = [valid[0]];
-      }
+      if (tool.multiple) state.filesInfo = [...state.filesInfo, ...valid];
+      else { releaseFiles(state.filesInfo); state.filesInfo = [valid[0]]; }
       state.step = "workspace";
       render();
     }
 
     activeDropHandler = (paths) => {
-      if (state.step === "landing" || (state.step === "workspace" && tool.multiple)) {
-        loadPaths(paths);
-      } else {
-        toast("Reset or go back before dropping a new file into this single-file tool.");
+      if (!context.isActiveTab || context.isActiveTab()) {
+        if (state.step === "landing" || (state.step === "workspace" && tool.multiple)) loadPaths(paths);
+        else toast("Close or reset this tab before opening a different file here.");
       }
     };
 
     function renderLanding() {
-      if (window.PrismChrome) window.PrismChrome.setDocState("", "clean", "");
+      updateTab({ title: tool.name, filePath: "", dirty: false, onSave: null, onPrint: null });
       const history = (context.getHistory() || []).filter((h) => h.primaryOutput && h.primaryOutput.toLowerCase().endsWith(".pdf"));
       const acceptLabel = {
         pdf: "PDF documents",
@@ -72,39 +73,34 @@ window.PrismRunner = (() => {
         <div class="tool-shell">
           <div class="tool-header">
             <div class="tool-header-left">
-              <button class="btn-secondary" id="tlBack">${iconSvg("arrowLeft", 14, "currentColor")} Workspace</button>
-              <div class="tool-tile-icon" style="width:36px;height:36px;color:var(--accent);">${iconSvg(tool.icon, 18, "currentColor")}</div>
+              <button class="btn-secondary" id="tlBack" aria-label="Close tab">${iconSvg("arrowLeft", 16, "currentColor")} Close</button>
+              <div class="tool-tile-icon" style="width:32px;height:32px;color:var(--accent);">${iconSvg(tool.icon, 18, "currentColor")}</div>
               <div>
                 <h1>${escHtml(tool.name)}</h1>
                 <p>${escHtml(tool.subtitle)}</p>
               </div>
             </div>
-            <span class="mono" style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;">
-              ${tool.batch ? "Batch queue ready" : "Local offline engine"}
-            </span>
           </div>
 
-          <div class="dropzone-panel reg-frame">
-            <div class="reg-corners" style="position:static;display:flex;flex-direction:column;align-items:center;gap:14px;">
-              <div class="dropzone-icon">${iconSvg(tool.icon, 24, "currentColor")}</div>
-              <div>
-                <h2 style="margin:0 0 5px;font-family:var(--font-display);font-size:18px;font-weight:650;">Drop ${escHtml(acceptLabel)} here</h2>
-                <p style="margin:0;color:var(--text-secondary);font-size:13px;">Files stay on this PC with no page count, size, or hourly caps.</p>
-              </div>
-              <div class="dropzone-actions">
-                <button class="btn-primary" id="tlPickBtn">${iconSvg("folder", 15, "currentColor")} Select ${tool.multiple ? "Files" : "File"}</button>
-                ${tool.inputKind === "pdf_or_blank" ? `<button class="btn-secondary" id="tlBlankBtn">${iconSvg("blankPage", 15, "currentColor")} Start Blank PDF</button>` : ""}
-              </div>
+          <div class="dropzone-panel">
+            <div class="dropzone-icon">${iconSvg(tool.icon, 24, "currentColor")}</div>
+            <div>
+              <h2 style="margin:0 0 4px;font-size:16px;font-weight:600;">Drop ${escHtml(acceptLabel)} here</h2>
+              <p style="margin:0;color:var(--text-secondary);font-size:12px;">Processed locally on this PC with no cloud uploads or page limits.</p>
+            </div>
+            <div class="dropzone-actions">
+              <button class="btn-primary" id="tlPickBtn">${iconSvg("folder", 16, "currentColor")} Select ${tool.multiple ? "files" : "file"}</button>
+              ${tool.inputKind === "pdf_or_blank" ? `<button class="btn-secondary" id="tlBlankBtn">${iconSvg("blankPage", 16, "currentColor")} Blank PDF</button>` : ""}
             </div>
           </div>
 
           ${history.length && tool.inputKind.includes("pdf") ? `
-            <div class="recent-ledger" style="margin-top:20px;">
-              <div class="ledger-head"><span>Continue with a recent document</span></div>
+            <div class="recent-panel" style="margin-top:16px;">
+              <div class="panel-header-row"><span>Recent files</span></div>
               <div>
                 ${history.slice(0, 6).map((h) => `
                   <button class="ledger-row" data-recpath="${escHtml(h.primaryOutput)}">
-                    <div class="ledger-row-name">${iconSvg("file", 14, "var(--text-muted)")}<span>${escHtml(h.primaryName)}</span></div>
+                    <div class="ledger-row-name">${iconSvg("file", 16, "var(--text-muted)")}<span>${escHtml(h.primaryName)}</span></div>
                     <span class="ledger-row-tool">${escHtml(h.toolName)}</span>
                   </button>
                 `).join("")}
@@ -135,43 +131,49 @@ window.PrismRunner = (() => {
 
     function renderWorkspace() {
       if (tool.workspace === "editor" || tool.workspace === "fill_sign" || tool.workspace === "form_builder") {
-        activeDropHandler = null;
+        const f = state.filesInfo[0];
+        updateTab({ title: f.name, filePath: f.path, dirty: false });
         window.PrismEditor.renderStudio(
           container,
           tool,
-          state.filesInfo[0],
+          f,
           (payload) => executeJob(payload),
           () => {
             releaseFiles(state.filesInfo);
-            if (window.PrismChrome) window.PrismChrome.setDocState("", "clean", "");
+            updateTab({ dirty: false, onSave: null, onPrint: null });
             state.step = "landing";
             state.filesInfo = [];
             render();
+          },
+          {
+            updateTab,
+            isActiveTab: context.isActiveTab || (() => true),
+            launchTool: context.launchTool,
           }
         );
         return;
       }
 
-      if (window.PrismChrome && state.filesInfo.length) {
-        window.PrismChrome.setDocState(
-          state.filesInfo.length > 1 ? `${state.filesInfo.length} files queued` : state.filesInfo[0].name,
-          "clean",
-          ""
-        );
-      }
+      updateTab({
+        title: state.filesInfo.length > 1 ? `${tool.name} (${state.filesInfo.length})` : (state.filesInfo[0]?.name || tool.name),
+        filePath: state.filesInfo[0]?.path || "",
+        dirty: false,
+        onSave: null,
+        onPrint: null,
+      });
 
       container.innerHTML = `
         <div class="tool-shell">
           <div class="tool-header">
             <div class="tool-header-left">
-              <button class="btn-secondary" id="wsBack">${iconSvg("arrowLeft", 14, "currentColor")} Back</button>
-              <div class="tool-tile-icon" style="width:34px;height:34px;color:var(--accent);">${iconSvg(tool.icon, 17, "currentColor")}</div>
+              <button class="btn-secondary" id="wsBack">${iconSvg("arrowLeft", 16, "currentColor")} Close</button>
+              <div class="tool-tile-icon" style="width:32px;height:32px;color:var(--accent);">${iconSvg(tool.icon, 18, "currentColor")}</div>
               <div>
                 <h1>${escHtml(tool.name)}</h1>
                 <p>${escHtml(tool.subtitle)}</p>
               </div>
             </div>
-            <button class="btn-secondary" id="wsChangeFile">Change Files</button>
+            <button class="btn-secondary" id="wsChangeFile">Change files</button>
           </div>
 
           <div class="workspace-grid">
@@ -234,8 +236,8 @@ window.PrismRunner = (() => {
       function drawQueue() {
         stage.innerHTML = `
           <div class="field-row" style="justify-content:space-between;margin-bottom:12px;">
-            <div style="font-weight:600;font-size:13px;" class="tabular">Queued Files (${state.filesInfo.length})</div>
-            ${tool.multiple ? `<button class="btn-secondary" id="stdAddMore">${iconSvg("plus", 13, "currentColor")} Add Files</button>` : ""}
+            <div style="font-weight:600;font-size:14px;" class="tabular">Queued files (${state.filesInfo.length})</div>
+            ${tool.multiple ? `<button class="btn-secondary" id="stdAddMore">${iconSvg("plus", 14, "currentColor")} Add files</button>` : ""}
           </div>
           <div class="file-queue">
             ${state.filesInfo.map((f, idx) => `
@@ -248,7 +250,7 @@ window.PrismRunner = (() => {
                     ${f.encrypted ? " · Encrypted" : ""}
                   </div>
                 </div>
-                ${state.filesInfo.length > 1 ? `<button class="mini-btn" data-rm="${idx}" title="Remove">${iconSvg("x", 12, "currentColor")}</button>` : ""}
+                ${state.filesInfo.length > 1 ? `<button class="mini-btn" data-rm="${idx}" title="Remove" aria-label="Remove ${escHtml(f.name)}">${iconSvg("x", 12, "currentColor")}</button>` : ""}
               </div>
             `).join("")}
           </div>
@@ -270,7 +272,7 @@ window.PrismRunner = (() => {
         });
       }
 
-      sidebar.innerHTML = `<div class="insp-title">${escHtml(tool.name)} Options</div>`;
+      sidebar.innerHTML = `<div class="insp-title">${escHtml(tool.name)} options</div>`;
       schema.fields.forEach((f) => {
         const grp = document.createElement("div");
         grp.className = "field-group";
@@ -305,7 +307,7 @@ window.PrismRunner = (() => {
         } else if (f.type === "multicheck") {
           grp.innerHTML = `
             <label class="field-label">${escHtml(f.label)}</label>
-            <div style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;flex-direction:column;gap:4px;">
               ${f.options.map((o) => `<label class="checkbox-row"><input type="checkbox" value="${escHtml(o.value)}" ${opts[f.key].includes(o.value) ? "checked" : ""} /> ${escHtml(o.label)}</label>`).join("")}
             </div>
           `;
@@ -328,7 +330,7 @@ window.PrismRunner = (() => {
 
       if (tool.multiple && tool.batch) {
         const zipGrp = document.createElement("div");
-        zipGrp.innerHTML = `<label class="checkbox-row"><input type="checkbox" id="batchZip" /> Bundle batch outputs into ZIP</label>`;
+        zipGrp.innerHTML = `<label class="checkbox-row"><input type="checkbox" /> Bundle outputs into ZIP</label>`;
         zipGrp.querySelector("input").onchange = (e) => { opts.createZip = e.target.checked; };
         sidebar.appendChild(zipGrp);
       }
@@ -343,20 +345,23 @@ window.PrismRunner = (() => {
     }
 
     async function executeJob(payload) {
-      activeDropHandler = null;
       state.step = "processing";
-      if (window.PrismChrome && state.filesInfo[0]) {
-        window.PrismChrome.setDocState(state.filesInfo[0].name, "saving", "Saving…");
-      }
+      let runningJobId = null;
       container.innerHTML = `
-        <div class="progress-panel">
-          <div class="dropzone-icon" style="margin:0 auto 14px;">${iconSvg(tool.icon, 24, "currentColor")}</div>
-          <h2 style="margin:0 0 6px;font-family:var(--font-display);font-size:18px;">Processing ${escHtml(tool.name)}</h2>
-          <p id="progMsg" style="margin:0;color:var(--text-secondary);font-size:13px;">Running local offline engine…</p>
+        <div class="progress-panel" role="status" aria-live="polite">
+          <div class="dropzone-icon" style="margin:0 auto 12px;">${iconSvg(tool.icon, 24, "currentColor")}</div>
+          <h2 style="margin:0 0 4px;font-size:16px;font-weight:600;">Processing ${escHtml(tool.name)}</h2>
+          <p id="progMsg" style="margin:0;color:var(--text-secondary);font-size:12px;">Starting local engine…</p>
           <div class="progress-track"><div class="progress-fill" id="progBar"></div></div>
-          <div id="progPct" class="tabular" style="font-size:12px;color:var(--text-muted);font-weight:600;">0%</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;">
+            <span id="progPct" class="tabular" style="font-size:12px;color:var(--text-muted);font-weight:600;">0%</span>
+            <button class="btn-secondary" id="progCancelBtn" style="height:28px;font-size:12px;">Cancel</button>
+          </div>
         </div>
       `;
+      container.querySelector("#progCancelBtn").onclick = () => {
+        if (runningJobId) cancelJob(runningJobId);
+      };
 
       try {
         const res = await runTool(
@@ -369,19 +374,14 @@ window.PrismRunner = (() => {
             if (bar) bar.style.width = `${pct}%`;
             if (lbl && msg) lbl.textContent = msg;
             if (num) num.textContent = `${pct}%`;
-          }
+          },
+          (jid) => { runningJobId = jid; }
         );
         if (res.history) context.setHistory(res.history);
-        if (window.PrismChrome) {
-          const nm = res.result?.outputs?.[0]?.split(/[\\/]/).pop() || "";
-          window.PrismChrome.setDocState(nm, "saved", "Saved");
-        }
+        updateTab({ dirty: false });
         renderResults(res);
       } catch (err) {
-        if (window.PrismChrome && state.filesInfo[0]) {
-          window.PrismChrome.setDocState(state.filesInfo[0].name, "dirty", "Unsaved");
-        }
-        toast(err.message || "Processing failed.", "error", 5000);
+        toast(err.message || "Operation failed. Check the input file and try again.", "error", 5000);
         state.step = "workspace";
         render();
       }
@@ -395,6 +395,8 @@ window.PrismRunner = (() => {
       const previewInfo = data.previewInfo;
       let previewPage = 0;
 
+      if (primary) updateTab({ title: primary.split(/[\\/]/).pop(), filePath: primary, dirty: false, onPrint: () => call("printDocument", primary) });
+
       const chainIds = ["pdf-editor", "compress-pdf", "split-pdf", "watermark-pdf", "encrypt-pdf", "rotate-pdf-pages", "ocr-pdf", "merge-pdf"].filter((id) => id !== tool.id);
 
       container.innerHTML = `
@@ -403,10 +405,10 @@ window.PrismRunner = (() => {
             <div class="results-header">
               <div>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="color:var(--success);display:grid;place-items:center;">${iconSvg("checkCircle", 18, "var(--success)")}</span>
-                  <h2 style="margin:0;font-family:var(--font-display);font-size:18px;">Saved successfully</h2>
+                  ${iconSvg("checkCircle", 20, "var(--success)")}
+                  <h2 style="margin:0;font-size:16px;font-weight:600;">Saved successfully</h2>
                 </div>
-                <p style="margin:4px 0 0;color:var(--text-secondary);font-size:12.5px;" class="tabular">
+                <p style="margin:4px 0 0;color:var(--text-secondary);font-size:12px;" class="tabular">
                   Generated ${outputs.length} file(s) locally
                   ${res.savedPercent !== undefined ? ` · Reduced <strong style="color:var(--success);">${res.savedPercent}%</strong> (${fmtBytes(res.originalSize)} → ${fmtBytes(res.outputSize)})` : ""}
                   ${res.recognizedWords !== undefined ? ` · Recognized <strong>${res.recognizedWords}</strong> words` : ""}
@@ -415,9 +417,9 @@ window.PrismRunner = (() => {
               <div class="field-row" style="flex-wrap:wrap;gap:8px;">
                 ${primary ? `<button class="btn-primary" id="resSaveAs">${iconSvg("save", 14, "currentColor")} Save As…</button>` : ""}
                 ${res.zipPath ? `<button class="btn-secondary" id="resSaveZip">${iconSvg("download", 14, "currentColor")} Save ZIP</button>` : ""}
-                ${primary ? `<button class="btn-secondary" id="resOpenFolder">${iconSvg("folder", 14, "currentColor")} Show in Folder</button>` : ""}
+                ${primary ? `<button class="btn-secondary" id="resOpenFolder">${iconSvg("folder", 14, "currentColor")} Show in folder</button>` : ""}
                 ${primary ? `<button class="btn-secondary" id="resOpenApp">${iconSvg("external", 14, "currentColor")} Open</button>` : ""}
-                <button class="btn-secondary" id="resStartOver">${iconSvg("refresh", 14, "currentColor")} New Task</button>
+                <button class="btn-secondary" id="resStartOver">${iconSvg("refresh", 14, "currentColor")} New task</button>
               </div>
             </div>
 
@@ -436,9 +438,9 @@ window.PrismRunner = (() => {
             </div>
 
             ${res.textPreview ? `
-              <div style="background:var(--surface-input);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;max-height:260px;overflow:auto;">
+              <div style="background:var(--surface-input);border:1px solid var(--border-subtle);border-radius:4px;padding:12px;max-height:260px;overflow:auto;">
                 <div class="field-row" style="justify-content:space-between;margin-bottom:8px;">
-                  <span class="field-label">Extracted Text Preview</span>
+                  <span class="field-label">Extracted text preview</span>
                   <button class="mini-btn" id="resCopyTxt">${iconSvg("copy", 12, "currentColor")} Copy</button>
                 </div>
                 <pre style="margin:0;white-space:pre-wrap;font-family:var(--font-mono);font-size:12px;">${escHtml(res.textPreview)}</pre>
@@ -446,13 +448,13 @@ window.PrismRunner = (() => {
             ` : ""}
 
             ${previewInfo ? `
-              <div style="padding:16px;border-radius:var(--radius-sm);background:var(--workspace-bg);border:1px solid var(--border-subtle);text-align:center;">
-                <div class="field-row" style="justify-content:center;margin-bottom:10px;">
-                  <button class="mini-btn" id="pvPrev">${iconSvg("chevronLeft", 13, "currentColor")}</button>
-                  <span id="pvCounter" class="field-label tabular" style="min-width:84px;">Page 1 / ${previewInfo.pageCount}</span>
-                  <button class="mini-btn" id="pvNext">${iconSvg("chevronRight", 13, "currentColor")}</button>
+              <div style="padding:16px;border-radius:4px;background:var(--workspace-bg);border:1px solid var(--border-subtle);text-align:center;">
+                <div class="field-row" style="justify-content:center;margin-bottom:12px;">
+                  <button class="mini-btn" id="pvPrev" aria-label="Previous page">${iconSvg("chevronLeft", 14, "currentColor")}</button>
+                  <span id="pvCounter" class="field-label tabular" style="min-width:88px;">Page 1 / ${previewInfo.pageCount}</span>
+                  <button class="mini-btn" id="pvNext" aria-label="Next page">${iconSvg("chevronRight", 14, "currentColor")}</button>
                 </div>
-                <img id="pvImg" style="max-height:460px;max-width:100%;border-radius:2px;box-shadow:var(--paper-shadow);background:#fff;" />
+                <img id="pvImg" alt="Output page preview" style="max-height:460px;max-width:100%;border-radius:2px;box-shadow:var(--paper-shadow);background:var(--paper-bg);" />
               </div>
             ` : ""}
 
@@ -492,7 +494,6 @@ window.PrismRunner = (() => {
         state.step = "landing";
         render();
       };
-
       container.querySelectorAll("[data-save]").forEach((b) => {
         b.onclick = async () => {
           const dest = await call("saveOutputAs", b.dataset.save, b.dataset.save.split(/[\\/]/).pop());
@@ -505,7 +506,7 @@ window.PrismRunner = (() => {
       if (copyBtn) {
         copyBtn.onclick = async () => {
           await navigator.clipboard.writeText(res.textPreview);
-          toast("Text copied to clipboard.", "success");
+          toast("Copied to clipboard.", "success");
         };
       }
 
@@ -519,7 +520,6 @@ window.PrismRunner = (() => {
         container.querySelector("#pvPrev").onclick = () => { if (previewPage > 0) { previewPage--; updatePv(); } };
         container.querySelector("#pvNext").onclick = () => { if (previewPage < previewInfo.pageCount - 1) { previewPage++; updatePv(); } };
         updatePv();
-
         container.querySelectorAll("[data-chain]").forEach((b) => {
           b.onclick = () => context.launchTool(b.dataset.chain, [previewInfo]);
         });
