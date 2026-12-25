@@ -208,9 +208,22 @@ def test_08_to_13_all_split_tools(sample_pdf: Path, wide_spread_pdf: Path, store
     assert "Right Half" in shd[1].get_text()
     shd.close()
 
-    # 12. Split by Size
+    # 12. Split by Size (use deterministic multi-page fixture guaranteed > 2x threshold across PyMuPDF versions)
+    sz_src = tmp_path / "size_sample_4p.pdf"
+    sz_doc = pymupdf.open()
+    for i in range(4):
+        pg = sz_doc.new_page(width=595, height=842)
+        for line_idx in range(42):
+            pg.insert_text(
+                (40, 40 + line_idx * 18),
+                f"Page {i + 1} line {line_idx + 1}: " + ("PrismPDF deterministic payload block " * 3),
+                fontsize=9,
+                fontname="helv",
+            )
+    sz_doc.save(str(sz_src), deflate=False)
+    sz_doc.close()
     ss = dispatch_tool("split-pdf-by-size", {
-        "files": [str(sample_pdf)],
+        "files": [str(sz_src)],
         "outputDir": str(tmp_path / "sz"),
         "options": {"maxSizeBytes": 8000},
     }, store)

@@ -48,7 +48,8 @@ def test_select_assets() -> None:
 
 
 def test_check_for_updates_unconfigured() -> None:
-    res = check_for_updates("", "1.1.0")
+    with patch("prism_pdf.updater.DEFAULT_GITHUB_REPO", ""):
+        res = check_for_updates("", "1.1.0")
     assert res["ok"] is False
     assert res["configured"] is False
 
