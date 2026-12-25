@@ -1,8 +1,11 @@
 # PrismPDF Studio
 
-A native, 100% offline **Windows 11 desktop PDF viewer, editor, and converter** built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, and a calm **Windows 11 Fluent Design** interface.
+A native, 100% offline **Windows 11 desktop & Android PDF viewer, editor, and converter**.
 
-PrismPDF Studio combines a complete **43-tool PDF suite** (inspired by Sejda's workflows) with **Sejda-compatible click-to-edit inline text editing**, multi-document tabs, off-thread cancellable search, viewport virtualization for 500+ page files, and a built-in **GitHub Releases in-place auto-updater**.
+- **Windows Desktop (`prism_pdf/`):** Built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, and a calm **Windows 11 Fluent Design** interface.
+- **Android Mobile & Tablet (`android/`):** Native **Kotlin + Jetpack Compose** app with **Haze 2.3.0** tiered frosted & liquid glass UI, **PdfRenderer**, **PdfBox-Android**, bundled offline **ML Kit OCR**, and pure-Kotlin OOXML/CSV writers.
+
+Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's workflows), inline text editing, off-thread cancellable search, memory-bounded rendering, and optional **GitHub Releases** updates.
 
 ---
 
@@ -19,6 +22,47 @@ PrismPDF Studio combines a complete **43-tool PDF suite** (inspired by Sejda's w
   (Get-FileHash .\PrismPDFStudio_Setup_1.2.0.exe -Algorithm SHA256).Hash.ToLower()
   ```
 - **In-place upgrades:** Running a newer installer upgrades directly over your existing installation without uninstalling first, keeping settings, history, and saved signatures intact.
+
+---
+
+## Android App (Standalone APK — Branch `android/prismpdf-v1`)
+
+Native Kotlin + Jetpack Compose port located in [`android/`](android/) supporting **Android 7.0 (API 24) through Android 17 (API 37)** across phones, foldables, and tablets.
+
+### Key Highlights
+- **Tiered Frosted & Liquid Glass (Haze 2.3.0, Apache 2.0, zero Apple assets):** Glass is restricted strictly to floating chrome (top bar, search pill, standalone icon buttons, morphing bottom dock) — never over body text being read and never glass-on-glass.
+  - **`FULL_GLASS`** (API 33+, `>= 4608 MB` RAM, Battery Saver off, Reduce Transparency off): backdrop blur + adaptive tint + specular highlight + refraction on small circular icon controls only.
+  - **`FROSTED_BLUR`** (API 31–32 or 3–4 GB mid-range devices): backdrop blur without refraction shader (prevents mid-range jank/ANRs).
+  - **`SOLID_FAST`** (API 24–30, `< 3 GB` RAM, `isLowRamDevice`, Battery Saver, or user's **Reduce Transparency** toggle): zero GPU blur passes, fast translucent solid surfaces.
+- **Design & Accessibility:** Single accent color (`#0A66D6` light / `#4EA1FF` dark), Material Icons Rounded (Apache 2.0), `8dp` grid, `48dp` minimum touch targets, Light / Dark / System themes, Reduce Motion support, TalkBack labels, Predictive Back, and tablet/foldable persistent side panel.
+- **Home & Reader:** Collapsing title header, floating glass search pill filtering files and all 43 tools, real `RGB_565` PDF thumbnails for recent files, edge-to-edge scrolling with auto-hiding chrome, pinch/pan/double-tap zoom, morphing bottom dock (`Annotate`, `Edit`, `Pages`, `Sign`, `Share`), Sejda-style tap-to-edit text blocks, draggable sheets (`Pages`, `Bookmarks`, `Search`, `Comments`), reusable Signature Pad, Undo/Redo, and SAF Save As / Share.
+- **Complete 43 Offline PDF Tools:** Exact parity with `prism_pdf/catalog.py` using Apache-2.0 `PdfRenderer`, `PdfBox-Android 2.0.27.0` (`MemoryUsageSetting.setupTempFileOnly()`), bundled offline **ML Kit Text Recognition 16.0.1**, pure-Kotlin `.docx`/`.xlsx`/`.pptx`/`.csv`/`.txt` writers (no Apache POI bloat), and offline Android `WebView` HTML-to-PDF.
+- **Memory & Crash Safety:** Heap-bounded `LruCache` (`min(12% heap, 48 MB)` normally / `min(10% heap, 24 MB)` low-RAM) with `RGB_565` conversion for thumbnails & low-RAM pages, plus an atomic JSON **`EditJournal`** persisting unsaved edits across rotation and process death.
+
+### Build, Test & Standalone Release APKs (`android/`)
+Requires Android Studio JDK (`jbr`, JDK 17–25) and Android SDK Platform `37.1` (auto-accepted via Gradle):
+```powershell
+cd android
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "C:\Users\akhte\AppData\Local\Android\Sdk"
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+```
+
+Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/outputs/apk/release/`, `10/10` unit tests passing; currently debug-signed for direct sideloading):
+
+| APK Variant | Size | SHA-256 |
+|---|---|---|
+| `app-armeabi-v7a-release.apk` | **18.13 MB** | `911e600c613e2b8d5a30c4062e80c9f2250609f14389303eacb9a34b68b29a21` |
+| `app-arm64-v8a-release.apk` | **22.22 MB** | `51ad3d8d77bf2fb7aed4210391c382fe2bf2eb0f226bcc57b082e32fbcd26a93` |
+| `app-x86_64-release.apk` | **22.75 MB** | `d0cbea50d7f2be82ae24a6306be7c40da6cbbeb570faee3a60cfec0b1079fa2b` |
+| `app-universal-release.apk` | **50.86 MB** | `ee318ade2730818b5e7dc8cdf221c7541fdebdc7887c14f4edb615a52be9b348` |
+
+### Android Emulator Measurements (`Medium_Phone_API_37.0`, Android 17 / API 37, software SwiftShader GPU)
+- **Launch times:** Cold `2069–2270 ms` · Warm `1389–1466 ms`.
+- **Home scroll `dumpsys gfxinfo` (blur ON vs OFF):**
+  - `FROSTED_BLUR`: `p50=57 ms`, `p90=101 ms`, `p95=113 ms`, `p99=200 ms` (`72/83` janky on software CPU renderer).
+  - `SOLID_FAST` (Reduce Transparency ON): `p50=53 ms`, `p90=81 ms`, `p95=85 ms`, `p99=101 ms` (`58/73` janky — ~50% lower `p99` tail latency).
+- *Note:* Hardware 60/120 Hz frame pacing, physical 7-year-old Android 7–11 low-RAM devices, TalkBack walkthrough, and physical foldable/tablet resizing have not yet been tested on real hardware.
 
 ---
 
@@ -112,6 +156,15 @@ PrismPDF Studio/
 │   ├── test_all_43_tools.py       # End-to-end tests across all 43 PDF tools
 │   ├── test_text_editor_fonts.py  # Windows font registry & embedded PDF font tests
 │   └── test_updater.py            # Updater semver, asset picker, mock API & SHA-256 tests
+├── android/                       # Native Kotlin + Jetpack Compose Android app (API 24-37)
+│   ├── README.md                  # Android-specific build & architecture notes
+│   ├── gradle/libs.versions.toml  # AGP 9.5.3, Kotlin 2.4.21, Compose BOM 2026.12, Haze 2.3.0
+│   └── app/src/main/java/com/prismpdf/studio/
+│       ├── core/glass/            # 3-tier fallback engine & floating liquid glass components
+│       ├── core/theme/            # Centralized color, spacing, shape & motion tokens
+│       ├── data/                  # 43-tool catalog, atomic preferences, EditJournal, APK updater
+│       ├── pdf/                   # PdfRenderEngine, PdfBoxEngine, Search, ML Kit OCR, OOXML, HTML->PDF
+│       └── ui/                    # HomeScreen, ReaderScreen, ReaderSheets, SignaturePad, ToolWorkspace
 └── .github/workflows/release.yml  # Tag-triggered CI build + Inno Setup + SHA-256 GitHub Release
 ```
 
@@ -193,5 +246,7 @@ PrismPDF Studio can update itself **in place** without uninstalling or reinstall
 - **No analytics or telemetry:** Network access occurs only if you click **Check** / enable startup checks for GitHub Releases, or convert an explicit web URL with **HTML to PDF**.
 
 ## License & Third-Party Notices
-- Bundled UI icons are a local subset of **Microsoft Fluent System Icons** (MIT License).
-- PDF rendering and manipulation powered by **PyMuPDF**, **Qt / PySide6**, **fontTools**, **RapidOCR / ONNX Runtime**, **OpenCV**, **Pillow**, **python-docx**, **python-pptx**, **openpyxl**, **pdfplumber**, and **pypdf**.
+- **Windows UI icons:** Local subset of **Microsoft Fluent System Icons** (MIT License).
+- **Android UI icons & glass:** **Material Icons Rounded** and **Haze 2.3.0** (Apache License 2.0).
+- **Windows PDF & OCR stack:** **PyMuPDF**, **Qt / PySide6**, **fontTools**, **RapidOCR / ONNX Runtime**, **OpenCV**, **Pillow**, **python-docx**, **python-pptx**, **openpyxl**, **pdfplumber**, and **pypdf**.
+- **Android PDF & OCR stack:** Android **`PdfRenderer`**, **PdfBox-Android 2.0.27.0** (Apache 2.0), bundled offline **ML Kit Text Recognition 16.0.1**, and pure-Kotlin OOXML/CSV writers (zero AGPL dependencies).

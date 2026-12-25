@@ -6,11 +6,11 @@ Native Kotlin + Jetpack Compose port of **PrismPDF Studio** engineered for both 
 
 - **Apple-inspired frosted & liquid glass design (original assets only)**
   - Glass strictly on floating layers (top bar, morphing bottom dock, search pill, standalone icon buttons) — never over body text being read and never glass stacked on glass.
-  - Powered by **Haze 2.3.0** (`haze`, `haze-blur`, `haze-glass`, Apache 2.0): real backdrop blur, adaptive frost tint, `1dp` specular highlight border, soft shadow, and refraction limited to small pill/circle controls on Tier 3.
+  - Powered by **Haze 2.3.0** (`haze`, `haze-blur`, `haze-glass`, Apache 2.0, `minSdk 24`): real backdrop blur, adaptive frost tint, `1dp` specular highlight border, soft shadow, and refraction limited to small pill/circle controls on Tier 3.
   - **Automatic 3-Tier Fallback (`DeviceCapabilityTier`)**:
-    - `FULL_GLASS`: API 33+, >= 4 GB RAM, Battery Saver off, Reduce Transparency off → full blur + small-control refraction.
+    - `FULL_GLASS`: API 33+, `>= 4608 MB` RAM (6 GB+ devices), Battery Saver off, Reduce Transparency off → full blur + small-control refraction.
     - `FROSTED_BLUR`: API 31–32 or 3–4 GB RAM → backdrop blur without refraction shader.
-    - `SOLID_FAST`: API <= 30, `< 3 GB RAM`, `isLowRamDevice`, Battery Saver, or user's **Reduce Transparency** toggle → zero GPU blur passes, fast translucent solid surfaces.
+    - `SOLID_FAST`: API 24–30 (Android 7.0–11), `< 3 GB RAM`, `isLowRamDevice`, Battery Saver, or user's **Reduce Transparency** toggle → zero GPU blur passes, fast translucent solid surfaces.
   - Single accent color (`#0A66D6` light / `#4EA1FF` dark), Material Icons Rounded (Apache 2.0), `8dp` grid, `48dp` minimum touch targets, TalkBack descriptions, Light & Dark themes, Reduce Motion support.
 - **All 43 PDF tools, 100% offline**
   - Authoritative catalog matching desktop `prism_pdf/catalog.py`.
