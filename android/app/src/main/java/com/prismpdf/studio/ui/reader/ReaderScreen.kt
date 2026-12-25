@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -158,6 +159,7 @@ fun ReaderScreen(
     savedSignatures: List<SavedSignature>,
     editJournal: EditJournal,
     initialOps: List<PdfEditOp>,
+    startInTextEditMode: Boolean = false,
     isTabletWidth: Boolean,
     onSaveSignature: (SavedSignature) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -190,8 +192,8 @@ fun ReaderScreen(
     }
 
     var chromeVisible by remember { mutableStateOf(true) }
-    var dockMode by remember { mutableStateOf(DockMode.NONE) }
-    var activeTool by remember { mutableStateOf(ActiveTool.VIEW) }
+    var dockMode by remember { mutableStateOf(if (startInTextEditMode) DockMode.EDIT else DockMode.NONE) }
+    var activeTool by remember { mutableStateOf(if (startInTextEditMode) ActiveTool.TEXT_EDIT else ActiveTool.VIEW) }
     var inkColor by remember { mutableLongStateOf(0xFF0A66D6L) }
     var highlightColor by remember { mutableLongStateOf(0xFFFFEB3BL) }
 
@@ -209,21 +211,6 @@ fun ReaderScreen(
     var activeInkPoints by remember { mutableStateOf<List<PointNorm>>(emptyList()) }
     var activeInkPage by remember { mutableIntStateOf(-1) }
     var hasUnsavedEdits by remember(docKey) { mutableStateOf(initialOps.isNotEmpty()) }
-
-    // Text edit dialog state
-    var pendingTextEdit by remember { mutableStateOf<Pair<Int, DetectedTextBlock>?>(null) }
-    var pendingTextAdd by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var pendingNote by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var dialogTextDraft by remember { mutableStateOf("") }
-    var isSaving by remember { mutableStateOf(false) }
-
-    // Document metadata panels
-    var bookmarks by remember { mutableStateOf<List<BookmarkItem>>(emptyList()) }
-    var pdfAnnotations by remember { mutableStateOf<List<AnnotationSummary>>(emptyList()) }
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<SearchMatch>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchJob by remember { mutableStateOf<Job?>(null) }
 
     fun persistJournal() {
         hasUnsavedEdits = editOps.isNotEmpty()
@@ -249,6 +236,106 @@ fun ReaderScreen(
         redoStack.clear()
         persistJournal()
     }
+
+    // Live Sejda-style direct on-page inline text editor state
+    var inlineEditor by remember { mutableStateOf<InlineTextEditorState?>(null) }
+    var detectedBlocksByPage by remember(activeFile) { mutableStateOf<Map<Int, List<DetectedTextBlock>>>(emptyMap()) }
+    var pendingNote by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
+    var dialogTextDraft by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+
+    fun commitInlineEditor() {
+        val state = inlineEditor ?: return
+        val op = PdfEditOp(
+            id = state.existingOpId ?: UUID.randomUUID().toString(),
+            pageIndex = state.pageIndex,
+            kind = if (state.isReplace) EditOpKind.TEXT_REPLACE else EditOpKind.TEXT_ADD,
+            left = state.left,
+            top = state.top,
+            right = state.right,
+            bottom = state.bottom,
+            text = state.text,
+            originalText = state.originalText,
+            fontSizeSp = state.fontSizePt,
+            colorHex = state.colorHex,
+            bgColorHex = state.bgColorHex,
+            pageWidthPt = state.pageWidthPt,
+            fontFamily = state.fontFamily,
+            fontDisplayName = state.fontDisplayName,
+            bold = state.bold,
+            italic = state.italic,
+            baselineNorm = state.baselineNorm
+        )
+        val existingIdx = editOps.indexOfFirst { it.id == op.id }
+        if (existingIdx >= 0) {
+            if (!state.isReplace && state.text.isBlank()) {
+                editOps.removeAt(existingIdx)
+            } else {
+                editOps[existingIdx] = op
+            }
+            redoStack.clear()
+            persistJournal()
+        } else if (state.isReplace || state.text.isNotBlank()) {
+            pushEdit(op)
+        }
+        inlineEditor = null
+    }
+
+    fun deleteInlineEditorTarget() {
+        val state = inlineEditor ?: return
+        if (state.isReplace) {
+            // Erase original PDF text cleanly with sampled background cover
+            val op = PdfEditOp(
+                id = state.existingOpId ?: UUID.randomUUID().toString(),
+                pageIndex = state.pageIndex,
+                kind = EditOpKind.TEXT_REPLACE,
+                left = state.left,
+                top = state.top,
+                right = state.right,
+                bottom = state.bottom,
+                text = "",
+                originalText = state.originalText,
+                fontSizeSp = state.fontSizePt,
+                colorHex = state.colorHex,
+                bgColorHex = state.bgColorHex,
+                pageWidthPt = state.pageWidthPt,
+                fontFamily = state.fontFamily,
+                fontDisplayName = state.fontDisplayName,
+                bold = state.bold,
+                italic = state.italic,
+                baselineNorm = state.baselineNorm
+            )
+            val idx = editOps.indexOfFirst { it.id == op.id }
+            if (idx >= 0) editOps[idx] = op else editOps.add(op)
+            redoStack.clear()
+            persistJournal()
+        } else if (state.existingOpId != null) {
+            editOps.removeAll { it.id == state.existingOpId }
+            persistJournal()
+        }
+        inlineEditor = null
+    }
+
+    // Prefetch detected text spans for visible page(s) whenever Edit Text mode is active
+    LaunchedEffect(activeTool, currentPage, activeFile, activePassword, pageCount) {
+        if (activeTool == ActiveTool.TEXT_EDIT && pageCount > 0) {
+            val targets = listOf(currentPage, currentPage + 1).filter { it in 0 until pageCount }
+            targets.forEach { p ->
+                if (detectedBlocksByPage[p] == null) {
+                    val blocks = PdfSearchEngine.detectTextBlocks(activeFile, p, activePassword)
+                    detectedBlocksByPage = detectedBlocksByPage + (p to blocks)
+                }
+            }
+        }
+    }
+
+    // Document metadata panels
+    var bookmarks by remember { mutableStateOf<List<BookmarkItem>>(emptyList()) }
+    var pdfAnnotations by remember { mutableStateOf<List<AnnotationSummary>>(emptyList()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<SearchMatch>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
 
     // Export via SAF Save As
     val saveAsLauncher = rememberLauncherForActivityResult(
@@ -321,9 +408,10 @@ fun ReaderScreen(
         }
     }
 
-    // Predictive back: collapse tool mode first before exiting Reader
+    // Predictive back: commit/dismiss inline editor & tool mode first before exiting Reader
     BackHandler(enabled = true) {
         when {
+            inlineEditor != null -> commitInlineEditor()
             showSheet -> showSheet = false
             activeTool != ActiveTool.VIEW -> {
                 activeTool = ActiveTool.VIEW
@@ -494,36 +582,149 @@ fun ReaderScreen(
                         ) {
                             items(pageCount, key = { it }) { pageIdx ->
                                 val pageOps = editOps.filter { it.pageIndex == pageIdx }
+                                val pageBlocks = detectedBlocksByPage[pageIdx].orEmpty()
+                                val pageInlineState = inlineEditor?.takeIf { it.pageIndex == pageIdx }
+                                val editingBlockRef = pageInlineState?.takeIf { it.isReplace }?.let { st ->
+                                    pageBlocks.firstOrNull { it.left == st.left && it.top == st.top }
+                                }
                                 PdfPageCard(
                                     engine = engine,
                                     pageIndex = pageIdx,
                                     targetWidthPx = viewportWidthPx,
                                     pageOps = pageOps,
+                                    detectedBlocks = pageBlocks,
+                                    showTextBlockOutlines = activeTool == ActiveTool.TEXT_EDIT,
+                                    inlineEditorState = pageInlineState,
+                                    editingReplaceBox = editingBlockRef,
                                     activeInkPoints = if (activeInkPage == pageIdx) activeInkPoints else emptyList(),
                                     activeInkColor = inkColor,
                                     activeTool = activeTool,
-                                    onSingleTap = { normX, normY ->
+                                    onInlineEditorChange = { inlineEditor = it },
+                                    onInlineEditorCommit = { commitInlineEditor() },
+                                    onInlineEditorDelete = { deleteInlineEditorTarget() },
+                                    onInlineEditorCancel = { inlineEditor = null },
+                                    onSingleTap = { normX, normY, renderedBmp ->
+                                        // Commit any currently active inline editor if tapping elsewhere
+                                        if (inlineEditor != null) {
+                                            commitInlineEditor()
+                                        }
                                         when (activeTool) {
                                             ActiveTool.VIEW -> chromeVisible = !chromeVisible
                                             ActiveTool.TEXT_EDIT -> {
-                                                scope.launch {
-                                                    val blocks = PdfSearchEngine.detectTextBlocks(activeFile, pageIdx, activePassword)
-                                                    val hit = blocks.firstOrNull {
-                                                        normX in (it.left - 0.03f)..(it.right + 0.03f) &&
-                                                            normY in (it.top - 0.02f)..(it.bottom + 0.02f)
-                                                    }
-                                                    if (hit != null) {
-                                                        dialogTextDraft = hit.text
-                                                        pendingTextEdit = pageIdx to hit
-                                                    } else {
-                                                        dialogTextDraft = ""
-                                                        pendingTextAdd = Triple(pageIdx, normX, normY)
+                                                // 1. Re-edit an already-placed text overlay directly in place (no duplicate stacking!)
+                                                val hitOp = pageOps.lastOrNull {
+                                                    (it.kind == EditOpKind.TEXT_REPLACE || it.kind == EditOpKind.TEXT_ADD) &&
+                                                        normX in (it.left - 0.02f)..(it.right + 0.06f) &&
+                                                        normY in (it.top - 0.02f)..(it.bottom + 0.02f)
+                                                }
+                                                if (hitOp != null) {
+                                                    inlineEditor = InlineTextEditorState(
+                                                        pageIndex = pageIdx,
+                                                        existingOpId = hitOp.id,
+                                                        isReplace = hitOp.kind == EditOpKind.TEXT_REPLACE,
+                                                        left = hitOp.left,
+                                                        top = hitOp.top,
+                                                        right = hitOp.right,
+                                                        bottom = hitOp.bottom,
+                                                        baselineNorm = hitOp.baselineNorm,
+                                                        pageWidthPt = hitOp.pageWidthPt,
+                                                        originalText = hitOp.originalText,
+                                                        text = hitOp.text,
+                                                        fontSizePt = hitOp.fontSizeSp,
+                                                        fontFamily = hitOp.fontFamily,
+                                                        fontDisplayName = hitOp.fontDisplayName,
+                                                        bold = hitOp.bold,
+                                                        italic = hitOp.italic,
+                                                        colorHex = hitOp.colorHex,
+                                                        bgColorHex = hitOp.bgColorHex
+                                                    )
+                                                } else {
+                                                    scope.launch {
+                                                        val blocks = detectedBlocksByPage[pageIdx]
+                                                            ?: PdfSearchEngine.detectTextBlocks(activeFile, pageIdx, activePassword)
+                                                                .also { detectedBlocksByPage = detectedBlocksByPage + (pageIdx to it) }
+                                                        val hit = blocks.firstOrNull {
+                                                            normX in (it.left - 0.025f)..(it.right + 0.025f) &&
+                                                                normY in (it.top - 0.018f)..(it.bottom + 0.018f)
+                                                        }
+                                                        if (hit != null) {
+                                                            val sampledBg = PdfSearchEngine.sampleBackgroundColor(
+                                                                renderedBmp, hit.left, hit.top, hit.right, hit.bottom
+                                                            )
+                                                            val textCol = PdfSearchEngine.ensureReadableTextColor(hit.colorHex, sampledBg)
+                                                            inlineEditor = InlineTextEditorState(
+                                                                pageIndex = pageIdx,
+                                                                isReplace = true,
+                                                                left = hit.left,
+                                                                top = hit.top,
+                                                                right = hit.right,
+                                                                bottom = hit.bottom,
+                                                                baselineNorm = hit.baselineNorm,
+                                                                pageWidthPt = hit.pageWidthPt,
+                                                                originalText = hit.text,
+                                                                text = hit.text,
+                                                                fontSizePt = hit.fontSizePt,
+                                                                fontFamily = hit.fontFamily,
+                                                                fontDisplayName = hit.fontDisplayName,
+                                                                bold = hit.bold,
+                                                                italic = hit.italic,
+                                                                colorHex = textCol,
+                                                                bgColorHex = sampledBg
+                                                            )
+                                                        } else {
+                                                            val pagePtW = engine?.getPageSize(pageIdx)?.widthPx?.toFloat()?.takeIf { it > 100f } ?: 612f
+                                                            val sampledBg = PdfSearchEngine.sampleBackgroundColor(
+                                                                renderedBmp, normX, normY, (normX + 0.05f).coerceAtMost(0.98f), (normY + 0.03f).coerceAtMost(0.98f)
+                                                            )
+                                                            val textCol = PdfSearchEngine.ensureReadableTextColor(inkColor, sampledBg)
+                                                            inlineEditor = InlineTextEditorState(
+                                                                pageIndex = pageIdx,
+                                                                isReplace = false,
+                                                                left = normX.coerceIn(0.03f, 0.8f),
+                                                                top = normY.coerceIn(0.03f, 0.9f),
+                                                                right = (normX + 0.28f).coerceAtMost(0.97f),
+                                                                bottom = (normY + 0.04f).coerceAtMost(0.97f),
+                                                                baselineNorm = 0f,
+                                                                pageWidthPt = pagePtW,
+                                                                originalText = "",
+                                                                text = "",
+                                                                fontSizePt = 13f,
+                                                                fontFamily = "sans",
+                                                                fontDisplayName = "Helvetica",
+                                                                bold = false,
+                                                                italic = false,
+                                                                colorHex = textCol,
+                                                                bgColorHex = sampledBg
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                             ActiveTool.TEXT_ADD -> {
-                                                dialogTextDraft = ""
-                                                pendingTextAdd = Triple(pageIdx, normX, normY)
+                                                val pagePtW = engine?.getPageSize(pageIdx)?.widthPx?.toFloat()?.takeIf { it > 100f } ?: 612f
+                                                val sampledBg = PdfSearchEngine.sampleBackgroundColor(
+                                                    renderedBmp, normX, normY, (normX + 0.05f).coerceAtMost(0.98f), (normY + 0.03f).coerceAtMost(0.98f)
+                                                )
+                                                val textCol = PdfSearchEngine.ensureReadableTextColor(inkColor, sampledBg)
+                                                inlineEditor = InlineTextEditorState(
+                                                    pageIndex = pageIdx,
+                                                    isReplace = false,
+                                                    left = normX.coerceIn(0.03f, 0.8f),
+                                                    top = normY.coerceIn(0.03f, 0.9f),
+                                                    right = (normX + 0.28f).coerceAtMost(0.97f),
+                                                    bottom = (normY + 0.04f).coerceAtMost(0.97f),
+                                                    baselineNorm = 0f,
+                                                    pageWidthPt = pagePtW,
+                                                    originalText = "",
+                                                    text = "",
+                                                    fontSizePt = 13f,
+                                                    fontFamily = "sans",
+                                                    fontDisplayName = "Helvetica",
+                                                    bold = false,
+                                                    italic = false,
+                                                    colorHex = textCol,
+                                                    bgColorHex = sampledBg
+                                                )
                                             }
                                             ActiveTool.NOTE -> {
                                                 dialogTextDraft = ""
@@ -771,7 +972,7 @@ fun ReaderScreen(
 
             // Floating Morphing Bottom Dock (Annotate, Edit, Pages, Sign, Share)
             androidx.compose.animation.AnimatedVisibility(
-                visible = chromeVisible && pageCount > 0,
+                visible = chromeVisible && pageCount > 0 && inlineEditor == null,
                 enter = if (caps.reducedMotion) fadeIn() else slideInVertically(PrismMotion.fluidSpring()) { it } + fadeIn(),
                 exit = if (caps.reducedMotion) fadeOut() else slideOutVertically(PrismMotion.fluidSpring()) { it } + fadeOut(),
                 modifier = Modifier
@@ -935,9 +1136,9 @@ fun ReaderScreen(
                 }
             }
 
-            // Active tool subtle hint pill
+            // Active tool subtle hint pill (hidden while live inline formatting bar is open)
             androidx.compose.animation.AnimatedVisibility(
-                visible = activeTool != ActiveTool.VIEW && chromeVisible,
+                visible = activeTool != ActiveTool.VIEW && chromeVisible && inlineEditor == null,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = topInset + 72.dp)
@@ -958,6 +1159,21 @@ fun ReaderScreen(
                         color = colors.onAccent
                     )
                 }
+            }
+
+            // Sejda-style floating font / style / color toolbar positioned cleanly above the keyboard
+            inlineEditor?.let { liveState ->
+                InlineTextFormatBar(
+                    state = liveState,
+                    onChange = { inlineEditor = it },
+                    onCommit = { commitInlineEditor() },
+                    onDelete = { deleteInlineEditorTarget() },
+                    onCancel = { inlineEditor = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .padding(bottom = bottomInset + PrismSpacing.sm, start = PrismSpacing.xs, end = PrismSpacing.xs)
+                )
             }
 
             SnackbarHost(
@@ -1057,84 +1273,6 @@ fun ReaderScreen(
         )
     }
 
-    // Sejda-style inline text edit dialog
-    pendingTextEdit?.let { (pageIdx, block) ->
-        AlertDialog(
-            onDismissRequest = { pendingTextEdit = null },
-            title = { Text("Edit text (${block.fontName.substringAfter('+').take(18)})") },
-            text = {
-                OutlinedTextField(
-                    value = dialogTextDraft,
-                    onValueChange = { dialogTextDraft = it },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pushEdit(
-                        PdfEditOp(
-                            id = UUID.randomUUID().toString(),
-                            pageIndex = pageIdx,
-                            kind = EditOpKind.TEXT_REPLACE,
-                            left = block.left,
-                            top = block.top,
-                            right = block.right,
-                            bottom = block.bottom,
-                            text = dialogTextDraft,
-                            originalText = block.text,
-                            fontSizeSp = block.fontSizePt,
-                            colorHex = 0xFF0F172AL,
-                            bgColorHex = 0xFFFFFFFFL
-                        )
-                    )
-                    pendingTextEdit = null
-                }) { Text("Apply") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingTextEdit = null }) { Text("Cancel") }
-            }
-        )
-    }
-
-    pendingTextAdd?.let { (pageIdx, nx, ny) ->
-        AlertDialog(
-            onDismissRequest = { pendingTextAdd = null },
-            title = { Text("Add text") },
-            text = {
-                OutlinedTextField(
-                    value = dialogTextDraft,
-                    onValueChange = { dialogTextDraft = it },
-                    placeholder = { Text("Type text to insert...") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (dialogTextDraft.isNotBlank()) {
-                        pushEdit(
-                            PdfEditOp(
-                                id = UUID.randomUUID().toString(),
-                                pageIndex = pageIdx,
-                                kind = EditOpKind.TEXT_ADD,
-                                left = nx.coerceIn(0.03f, 0.8f),
-                                top = ny.coerceIn(0.03f, 0.9f),
-                                right = (nx + 0.35f).coerceAtMost(0.98f),
-                                bottom = (ny + 0.05f).coerceAtMost(0.97f),
-                                text = dialogTextDraft,
-                                fontSizeSp = 13f,
-                                colorHex = inkColor
-                            )
-                        )
-                    }
-                    pendingTextAdd = null
-                }) { Text("Insert") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingTextAdd = null }) { Text("Cancel") }
-            }
-        )
-    }
-
     pendingNote?.let { (pageIdx, nx, ny) ->
         AlertDialog(
             onDismissRequest = { pendingNote = null },
@@ -1218,10 +1356,18 @@ private fun PdfPageCard(
     pageIndex: Int,
     targetWidthPx: Int,
     pageOps: List<PdfEditOp>,
+    detectedBlocks: List<DetectedTextBlock>,
+    showTextBlockOutlines: Boolean,
+    inlineEditorState: InlineTextEditorState?,
+    editingReplaceBox: DetectedTextBlock?,
     activeInkPoints: List<PointNorm>,
     activeInkColor: Long,
     activeTool: ActiveTool,
-    onSingleTap: (Float, Float) -> Unit,
+    onInlineEditorChange: (InlineTextEditorState) -> Unit,
+    onInlineEditorCommit: () -> Unit,
+    onInlineEditorDelete: () -> Unit,
+    onInlineEditorCancel: () -> Unit,
+    onSingleTap: (Float, Float, Bitmap?) -> Unit,
     onDoubleTap: () -> Unit,
     onInkStart: (Float, Float) -> Unit,
     onInkMove: (Float, Float) -> Unit,
@@ -1246,7 +1392,7 @@ private fun PdfPageCard(
             .clip(PrismShapes.thumb)
             .background(Color.White)
             .onSizeChanged { cardSize = it }
-            .pointerInput(activeTool) {
+            .pointerInput(activeTool, pageOps, bitmap) {
                 if (activeTool == ActiveTool.INK) {
                     detectDragGestures(
                         onDragStart = { offset ->
@@ -1269,7 +1415,8 @@ private fun PdfPageCard(
                         onTap = { offset ->
                             onSingleTap(
                                 (offset.x / cardSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                (offset.y / cardSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                (offset.y / cardSize.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                bitmap
                             )
                         },
                         onDoubleTap = { onDoubleTap() }
@@ -1289,9 +1436,25 @@ private fun PdfPageCard(
         }
         PageEditOverlayCanvas(
             ops = pageOps,
+            detectedBlocks = detectedBlocks,
+            showTextBlockOutlines = showTextBlockOutlines,
+            editingOpId = inlineEditorState?.existingOpId,
+            editingReplaceBox = editingReplaceBox,
             activeInkPoints = activeInkPoints,
             activeInkColor = activeInkColor,
             modifier = Modifier.fillMaxSize()
         )
+        if (inlineEditorState != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                InlineTextEditorOverlay(
+                    state = inlineEditorState,
+                    cardSize = cardSize,
+                    onChange = onInlineEditorChange,
+                    onCommit = onInlineEditorCommit,
+                    onDelete = onInlineEditorDelete,
+                    onCancel = onInlineEditorCancel
+                )
+            }
+        }
     }
 }

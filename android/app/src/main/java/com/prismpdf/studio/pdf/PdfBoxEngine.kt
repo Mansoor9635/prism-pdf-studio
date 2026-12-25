@@ -125,9 +125,11 @@ object PdfBoxEngine {
                 coroutineContext.ensureActive()
                 if (pageIdx !in 0 until doc.numberOfPages) return@forEach
                 val page = doc.getPage(pageIdx)
-                val box = page.mediaBox
+                val box = page.cropBox ?: page.mediaBox
                 val pw = box.width
                 val ph = box.height
+                val ox = box.lowerLeftX
+                val oy = box.lowerLeftY
 
                 PDPageContentStream(
                     doc,
@@ -143,10 +145,10 @@ object PdfBoxEngine {
                         }
                         cs.setGraphicsStateParameters(gs)
                         val (r, g, b) = rgbFloats(op.colorHex)
-                        val lx = op.left * pw
-                        val rx = op.right * pw
-                        val topPdf = ph - (op.top * ph)
-                        val botPdf = ph - (op.bottom * ph)
+                        val lx = ox + op.left * pw
+                        val rx = ox + op.right * pw
+                        val topPdf = oy + ph - (op.top * ph)
+                        val botPdf = oy + ph - (op.bottom * ph)
                         val w = (rx - lx).coerceAtLeast(2f)
                         val h = (topPdf - botPdf).coerceAtLeast(2f)
 
@@ -182,9 +184,29 @@ object PdfBoxEngine {
                             EditOpKind.TEXT_REPLACE -> {
                                 val (br, bg, bb) = rgbFloats(op.bgColorHex)
                                 cs.setNonStrokingColor(br, bg, bb)
-                                cs.addRect(lx - 1.5f, botPdf - 1.5f, w + 3f, h + 3f)
+                                cs.addRect(lx - 1.5f, botPdf - 1.2f, w + 3f, h + 2.4f)
                                 cs.fill()
-                                drawSimpleText(cs, op.text, lx, botPdf + 2f, op.fontSizeSp.coerceIn(6f, 72f), r, g, b)
+                                if (op.text.isNotBlank()) {
+                                    val fontSize = op.fontSizeSp.coerceIn(5f, 96f)
+                                    val baselinePdf = if (op.baselineNorm > 0f) {
+                                        oy + ph - (op.baselineNorm * ph)
+                                    } else {
+                                        botPdf + fontSize * 0.22f
+                                    }
+                                    drawSimpleText(
+                                        cs = cs,
+                                        text = op.text,
+                                        x = lx,
+                                        y = baselinePdf,
+                                        size = fontSize,
+                                        r = r,
+                                        g = g,
+                                        b = b,
+                                        family = op.fontFamily,
+                                        bold = op.bold,
+                                        italic = op.italic
+                                    )
+                                }
                             }
                             EditOpKind.TEXT_ADD, EditOpKind.STAMP -> {
                                 if (op.kind == EditOpKind.STAMP) {
@@ -193,7 +215,20 @@ object PdfBoxEngine {
                                     cs.addRect(lx, botPdf, w.coerceAtLeast(72f), h.coerceAtLeast(24f))
                                     cs.stroke()
                                 }
-                                drawSimpleText(cs, op.text, lx + 4f, botPdf + 6f, op.fontSizeSp.coerceIn(6f, 72f), r, g, b)
+                                val fontSize = op.fontSizeSp.coerceIn(5f, 96f)
+                                drawSimpleText(
+                                    cs = cs,
+                                    text = op.text,
+                                    x = lx + if (op.kind == EditOpKind.STAMP) 4f else 0f,
+                                    y = if (op.kind == EditOpKind.STAMP) botPdf + 6f else topPdf - fontSize * 0.85f,
+                                    size = fontSize,
+                                    r = r,
+                                    g = g,
+                                    b = b,
+                                    family = op.fontFamily,
+                                    bold = op.bold,
+                                    italic = op.italic
+                                )
                             }
                             EditOpKind.NOTE -> {
                                 cs.setNonStrokingColor(1f, 0.92f, 0.36f)
@@ -258,6 +293,27 @@ object PdfBoxEngine {
         outFile
     }
 
+    private fun pickPdfFont(family: String, bold: Boolean, italic: Boolean): PDType1Font = when (family.lowercase()) {
+        "serif" -> when {
+            bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
+            bold -> PDType1Font.TIMES_BOLD
+            italic -> PDType1Font.TIMES_ITALIC
+            else -> PDType1Font.TIMES_ROMAN
+        }
+        "mono" -> when {
+            bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
+            bold -> PDType1Font.COURIER_BOLD
+            italic -> PDType1Font.COURIER_OBLIQUE
+            else -> PDType1Font.COURIER
+        }
+        else -> when {
+            bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+            bold -> PDType1Font.HELVETICA_BOLD
+            italic -> PDType1Font.HELVETICA_OBLIQUE
+            else -> PDType1Font.HELVETICA
+        }
+    }
+
     private fun drawSimpleText(
         cs: PDPageContentStream,
         text: String,
@@ -267,11 +323,13 @@ object PdfBoxEngine {
         r: Float,
         g: Float,
         b: Float,
+        family: String = "sans",
+        bold: Boolean = false,
         italic: Boolean = false
     ) {
         val lines = text.split('\n').ifEmpty { listOf("") }
         cs.setNonStrokingColor(r, g, b)
-        val font = if (italic) PDType1Font.HELVETICA_OBLIQUE else PDType1Font.HELVETICA
+        val font = pickPdfFont(family, bold, italic)
         lines.forEachIndexed { idx, line ->
             val safe = sanitizeWinAnsi(line)
             if (safe.isNotEmpty()) {

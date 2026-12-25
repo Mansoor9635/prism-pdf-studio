@@ -28,10 +28,10 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 ## Android App (Standalone APK — Android 7.0+ / API 24–37)
 
 - **Latest Release:** [PrismPDF Studio v1.2.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.2.0)
-- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.2.0-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-universal.apk) (`50.86 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-universal.apk.sha256))
+- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.2.0-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-universal.apk) (`50.88 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-universal.apk.sha256))
 - **Smaller ABI-specific APKs:**
-  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.2.0-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-arm64-v8a.apk) (`22.22 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-arm64-v8a.apk.sha256))
-  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.2.0-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-armeabi-v7a.apk) (`18.13 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-armeabi-v7a.apk.sha256))
+  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.2.0-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-arm64-v8a.apk) (`22.23 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-arm64-v8a.apk.sha256))
+  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.2.0-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-armeabi-v7a.apk) (`18.15 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio-1.2.0-armeabi-v7a.apk.sha256))
 
 Native Kotlin + Jetpack Compose port located in [`android/`](android/) supporting **Android 7.0 (API 24) through Android 17 (API 37)** across phones, foldables, and tablets.
 
@@ -58,10 +58,9 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 
 | APK Variant | Size | SHA-256 |
 |---|---|---|
-| `app-armeabi-v7a-release.apk` | **18.13 MB** | `911e600c613e2b8d5a30c4062e80c9f2250609f14389303eacb9a34b68b29a21` |
-| `app-arm64-v8a-release.apk` | **22.22 MB** | `51ad3d8d77bf2fb7aed4210391c382fe2bf2eb0f226bcc57b082e32fbcd26a93` |
-| `app-x86_64-release.apk` | **22.75 MB** | `d0cbea50d7f2be82ae24a6306be7c40da6cbbeb570faee3a60cfec0b1079fa2b` |
-| `app-universal-release.apk` | **50.86 MB** | `ee318ade2730818b5e7dc8cdf221c7541fdebdc7887c14f4edb615a52be9b348` |
+| `app-armeabi-v7a-release.apk` | **18.15 MB** | `2ccb1ee580a5bc69f406952bf24128ce9f3675dd80000cc83206d5330ec2eea2` |
+| `app-arm64-v8a-release.apk` | **22.23 MB** | `417fa92ae0c94e79cbbbc67d17293cbbdf6963457101b65303f03cedae5c9989` |
+| `app-universal-release.apk` | **50.88 MB** | `10489d5c64e69661f0e5adc373f69b9927d50ae0631b0610159b9dd5e1ab78cc` |
 
 ### Android Emulator Measurements (`Medium_Phone_API_37.0`, Android 17 / API 37, software SwiftShader GPU)
 - **Launch times:** Cold `2069–2270 ms` · Warm `1389–1466 ms`.

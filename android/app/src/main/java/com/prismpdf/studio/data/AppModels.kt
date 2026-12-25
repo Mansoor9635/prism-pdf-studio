@@ -86,7 +86,13 @@ data class PdfEditOp(
     val bgColorHex: Long = 0xFFFFFFFFL,
     val strokeWidth: Float = 2.5f,
     val opacity: Float = 1f,
-    val points: List<PointNorm> = emptyList()
+    val points: List<PointNorm> = emptyList(),
+    val pageWidthPt: Float = 612f,
+    val fontFamily: String = "sans",
+    val fontDisplayName: String = "Helvetica",
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val baselineNorm: Float = 0f
 )
 
 @Serializable

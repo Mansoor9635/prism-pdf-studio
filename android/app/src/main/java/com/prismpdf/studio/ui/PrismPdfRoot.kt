@@ -46,7 +46,8 @@ sealed interface AppRoute {
         val displayName: String,
         val sourceUriString: String,
         val initialPage: Int,
-        val initialOps: List<PdfEditOp> = emptyList()
+        val initialOps: List<PdfEditOp> = emptyList(),
+        val openInTextEditMode: Boolean = false
     ) : AppRoute
 
     data class Tool(
@@ -91,6 +92,7 @@ fun PrismPdfRoot(
     var lastOpenedPath by rememberSaveable { mutableStateOf("") }
     var lastOpenedName by rememberSaveable { mutableStateOf("") }
     var lastOpenedUri by rememberSaveable { mutableStateOf("") }
+    var openNextInEditMode by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var pendingJournals by remember { mutableStateOf<List<DocumentJournal>>(emptyList()) }
 
@@ -149,12 +151,15 @@ fun PrismPdfRoot(
             lastOpenedName = display
             lastOpenedUri = uri.toString()
             val journal = editJournal.read(uri.toString())
+            val startEdit = openNextInEditMode
+            openNextInEditMode = false
             route = AppRoute.Reader(
                 filePath = cached.absolutePath,
                 displayName = display,
                 sourceUriString = uri.toString(),
                 initialPage = 0,
-                initialOps = journal?.ops.orEmpty()
+                initialOps = journal?.ops.orEmpty(),
+                openInTextEditMode = startEdit
             )
         }
     }
@@ -253,7 +258,12 @@ fun PrismPdfRoot(
                         },
                         onSelectTool = { tool ->
                             when (tool.workspace) {
-                                ToolWorkspace.EDITOR, ToolWorkspace.FILL_SIGN -> {
+                                ToolWorkspace.EDITOR -> {
+                                    openNextInEditMode = true
+                                    openPdfLauncher.launch(arrayOf("application/pdf"))
+                                }
+                                ToolWorkspace.FILL_SIGN -> {
+                                    openNextInEditMode = false
                                     openPdfLauncher.launch(arrayOf("application/pdf"))
                                 }
                                 else -> {
@@ -275,6 +285,7 @@ fun PrismPdfRoot(
                         savedSignatures = appState.signatures,
                         editJournal = editJournal,
                         initialOps = current.initialOps,
+                        startInTextEditMode = current.openInTextEditMode,
                         isTabletWidth = isTabletWidth,
                         onSaveSignature = { sig -> scope.launch { store.saveSignature(sig) } },
                         onDeleteSignature = { id -> scope.launch { store.deleteSignature(id) } },
