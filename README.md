@@ -6,6 +6,22 @@ PrismPDF Studio combines a complete **43-tool PDF suite** (inspired by Sejda's w
 
 ---
 
+## Download & Install (Windows 10/11 x64)
+
+- **Latest Release:** [PrismPDF Studio v1.2.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.2.0)
+- **Direct Installer Download:** [PrismPDFStudio_Setup_1.2.0.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio_Setup_1.2.0.exe) (`366 MB` · per-user install, no admin required)
+- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.2.0.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio_Setup_1.2.0.exe.sha256)
+  ```text
+  7b2c1bae4b8e6671d0b4dd4ecdac02d0cd838913b59bdc0f7bfb8a96e504f026
+  ```
+- **Verify locally (optional):**
+  ```powershell
+  (Get-FileHash .\PrismPDFStudio_Setup_1.2.0.exe -Algorithm SHA256).Hash.ToLower()
+  ```
+- **In-place upgrades:** Running a newer installer upgrades directly over your existing installation without uninstalling first, keeping settings, history, and saved signatures intact.
+
+---
+
 ## Key Features
 
 ### Windows 11 Fluent Interface (v1.2.0)
@@ -125,6 +141,8 @@ PrismPDF Studio/
 
 ### Setup & Run
 ```powershell
+git clone https://github.com/Mansoor9635/prism-pdf-studio.git
+cd prism-pdf-studio
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install PySide6 pymupdf pillow pypdf python-docx python-pptx openpyxl pdfplumber mammoth rapidocr onnxruntime opencv-python-headless numpy shapely pyclipper fonttools requests packaging psutil comtypes pyinstaller pytest
 
@@ -165,7 +183,7 @@ PrismPDF Studio can update itself **in place** without uninstalling or reinstall
    git push origin v1.2.1
    ```
 2. GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) automatically runs `pytest`, syncs the version from the tag into `prism_pdf/__init__.py` and `installer/prism_pdf.iss`, builds the PyInstaller bundle, compiles the Inno Setup installer, computes its `.sha256`, and publishes a GitHub Release.
-3. Open **PrismPDF Studio → Settings & Updates**, set the repository to `Mansoor9635/prism-pdf-studio` (plus an optional personal access token if the repo is private), and click **Check**.
+3. Open **PrismPDF Studio → Settings & Updates**. Future builds pre-fill `Mansoor9635/prism-pdf-studio` automatically via `DEFAULT_GITHUB_REPO` (on the initial `v1.2.0` installer, enter `Mansoor9635/prism-pdf-studio` once), add an optional personal access token only if the repo is private, and click **Check**.
 4. When a newer release appears, click **Download & Verify**, then **Install & Restart**. Inno Setup silently upgrades the existing install directory using the shared `AppId` (`{7E4C9A82-1D44-4B9E-8F20-91A2B3C4D5E6}`) and relaunches the app.
 
 ---
