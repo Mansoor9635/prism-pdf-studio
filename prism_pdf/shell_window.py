@@ -106,6 +106,10 @@ class PrismSchemeHandler(QWebEngineUrlSchemeHandler):
                     pg = int((query.get("page") or ["0"])[0])
                     dpi = int((query.get("dpi") or ["120"])[0])
                     rot = int((query.get("rot") or ["0"])[0])
+                    seq = int((query.get("seq") or ["0"])[0])
+                    if self._cache.is_render_cancelled(doc_id, seq):
+                        job.fail(QWebEngineUrlRequestJob.Error.RequestAborted)
+                        return
                     png_bytes = self._cache.render_page_png(doc_path, pg, dpi, rot)
                     self._reply(job, b"image/png", png_bytes)
                     return
@@ -278,6 +282,8 @@ class PrismMainWindow(QMainWindow):
         self._store = AppDataStore()
         self._cache = DocumentCache()
         self._root = get_resource_root()
+        self._force_close = False
+        self._guard_close = False
 
         self.setWindowTitle(APP_NAME)
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
@@ -334,7 +340,15 @@ class PrismMainWindow(QMainWindow):
             self._bridge.windowActiveChanged.emit(self.isActiveWindow())
         super().changeEvent(event)
 
+    def force_close(self) -> None:
+        self._force_close = True
+        self.close()
+
     def closeEvent(self, event) -> None:
+        if not self._force_close and self._guard_close:
+            event.ignore()
+            self._bridge.closeRequested.emit()
+            return
         self._cache.close_all()
         super().closeEvent(event)
 

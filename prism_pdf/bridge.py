@@ -1,4 +1,4 @@
-"""QWebChannel Python <-> JavaScript bridge exposing all PDF engine and native OS actions."""
+"""QWebChannel Python <-> JavaScript bridge (lazy imports, async cancellable search/jobs, print)."""
 
 from __future__ import annotations
 
@@ -12,23 +12,16 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 
 from . import APP_VERSION, DEFAULT_GITHUB_REPO
 from .catalog import CATEGORIES, TOOLS
 from .engine.common import AppDataStore, DocumentCache, create_blank_pdf, inspect_pdf, unique_path
-from .engine.convert_from import preview_pdf_tables
-from .engine.dispatcher import dispatch_tool
-from .engine.editor_engine import auto_detect_form_fields, find_replace_preview, get_page_editor_data
-from .engine.font_manager import list_windows_font_families
-from .engine.merge_split import preview_split_by_text
-from .engine.page_tools import auto_detect_bookmarks, inspect_embedded_images, preview_rename_pdfs
-from .updater import UpdateManager, check_for_updates, normalize_repo_slug
 
 
 class PrismBridge(QObject):
-    """Bridge exposed to window.prismBridge inside the Liquid Glass WebEngine UI."""
+    """Bridge exposed to window.prismBridge inside the WebEngine UI."""
 
     jobProgress = Signal(str, int, str)
     jobCompleted = Signal(str, str)
@@ -39,6 +32,9 @@ class PrismBridge(QObject):
     updateProgress = Signal(int, str)
     updateCheckResult = Signal(str)
     updateDownloadResult = Signal(str)
+    searchProgress = Signal(str, int)
+    searchResult = Signal(str, str)
+    closeRequested = Signal()
 
     def __init__(
         self,
@@ -54,11 +50,20 @@ class PrismBridge(QObject):
         self._store = store
         self._html_pdf_renderer = html_pdf_renderer
         self._theme_applier = theme_applier
-        self._updater = UpdateManager(self._store.base_dir / "Updates")
+        self._updater = None
+        self._job_cancels: dict[str, threading.Event] = {}
+        self._search_cancel: threading.Event | None = None
+        self._active_search_id = ""
+        self._lock = threading.Lock()
+
+    def _get_updater(self):
+        if self._updater is None:
+            from .updater import UpdateManager
+            self._updater = UpdateManager(self._store.base_dir / "Updates")
+        return self._updater
 
     @Slot(result=str)
     def getBootstrapData(self) -> str:
-        """Return initial app catalog, version, settings, history, saved signatures, and OS capabilities."""
         settings = self._store.get_settings()
         return json.dumps({
             "version": APP_VERSION,
@@ -73,14 +78,15 @@ class PrismBridge(QObject):
 
     @Slot(str)
     def setTheme(self, theme: str) -> None:
-        norm = "dark" if theme in {"dark", "obsidian"} else "light"
-        self._store.update_settings({"theme": norm})
+        norm = "dark" if theme in {"dark", "obsidian", "high-contrast"} else "light"
+        self._store.update_settings({"theme": theme if theme in {"light", "dark", "high-contrast"} else norm})
         self._theme_applier(norm == "dark")
 
     @Slot(str, result=str)
     def updateSettings(self, patch_json: str) -> str:
         patch = json.loads(patch_json or "{}")
         if "githubRepo" in patch:
+            from .updater import normalize_repo_slug
             raw = str(patch["githubRepo"] or "").strip()
             patch["githubRepo"] = normalize_repo_slug(raw) if raw else ""
         updated = self._store.update_settings(patch)
@@ -91,10 +97,28 @@ class PrismBridge(QObject):
         if path:
             self._cache.release_doc(path)
 
-    # --- GitHub Releases Updater ---
+    @Slot(str, int)
+    def cancelStaleRenders(self, doc_id: str, min_seq: int) -> None:
+        if doc_id:
+            self._cache.cancel_stale_renders(doc_id, int(min_seq))
+
+    @Slot(bool)
+    def setCloseGuard(self, enabled: bool) -> None:
+        if hasattr(self._window, "_guard_close"):
+            self._window._guard_close = bool(enabled)
+
+    @Slot()
+    def confirmCloseWindow(self) -> None:
+        if hasattr(self._window, "force_close"):
+            self._window.force_close()
+        else:
+            self._window.close()
+
+    # --- GitHub Releases Updater (lazy-imported) ---
     @Slot(str)
     def checkForUpdates(self, repo_override: str = "") -> None:
         def worker() -> None:
+            from .updater import check_for_updates
             s = self._store.get_settings()
             repo = (repo_override or s.get("githubRepo") or DEFAULT_GITHUB_REPO).strip()
             token = str(s.get("githubToken") or "").strip() or None
@@ -111,7 +135,7 @@ class PrismBridge(QObject):
                 rel = json.loads(release_json or "{}")
                 s = self._store.get_settings()
                 token = str(s.get("githubToken") or "").strip() or None
-                res = self._updater.download_installer(
+                res = self._get_updater().download_installer(
                     asset_url=rel.get("assetUrl", ""),
                     asset_name=rel.get("assetName", "PrismPDFStudio_Setup.exe"),
                     expected_sha256=rel.get("expectedSha256"),
@@ -127,15 +151,15 @@ class PrismBridge(QObject):
 
     @Slot()
     def cancelUpdateDownload(self) -> None:
-        self._updater.cancel()
+        if self._updater is not None:
+            self._updater.cancel()
 
     @Slot(str, result=str)
     def installUpdate(self, installer_path: str) -> str:
         try:
-            ok = self._updater.launch_in_place_installer(installer_path)
+            ok = self._get_updater().launch_in_place_installer(installer_path)
             if ok:
-                from PySide6.QtCore import QTimer
-                QTimer.singleShot(350, self._window.close)
+                QTimer.singleShot(350, self.confirmCloseWindow)
             return json.dumps({"ok": ok})
         except Exception as exc:
             return json.dumps({"ok": False, "error": str(exc)})
@@ -183,14 +207,78 @@ class PrismBridge(QObject):
         if wh is not None:
             wh.startSystemMove()
 
+    # --- Off-Thread Cancellable Document Search ---
+    @Slot()
+    def cancelSearch(self) -> None:
+        with self._lock:
+            if self._search_cancel is not None:
+                self._search_cancel.set()
+
+    @Slot(str, str, str, bool)
+    def startSearchDocument(self, search_id: str, path: str, query: str, match_case: bool = False) -> None:
+        with self._lock:
+            if self._search_cancel is not None:
+                self._search_cancel.set()
+            cancel = threading.Event()
+            self._search_cancel = cancel
+            self._active_search_id = search_id
+
+        def worker() -> None:
+            try:
+                q = (query or "").strip()
+                if not q:
+                    self.searchResult.emit(search_id, json.dumps({"ok": True, "total": 0, "results": []}))
+                    return
+                p = Path(path)
+                mtime = p.stat().st_mtime if p.exists() else 0.0
+                doc, dlock = self._cache._get_open_doc(p, mtime)
+                results: list[dict[str, Any]] = []
+                q_cmp = q if match_case else q.lower()
+                with dlock:
+                    total_pages = len(doc)
+                    for pno in range(total_pages):
+                        if cancel.is_set():
+                            return
+                        if pno % 25 == 0 and total_pages > 25:
+                            self.searchProgress.emit(search_id, int((pno / total_pages) * 100))
+                        page = doc[pno]
+                        txt = page.get_text("text")
+                        txt_cmp = txt if match_case else txt.lower()
+                        if q_cmp not in txt_cmp:
+                            continue
+                        idx = txt_cmp.find(q_cmp)
+                        start = max(0, idx - 28)
+                        end = min(len(txt), idx + len(q) + 38)
+                        snippet = txt[start:end].replace("\n", " ").strip()
+                        rects = page.search_for(q)
+                        results.append({
+                            "page": pno + 1,
+                            "count": max(1, len(rects)),
+                            "snippet": ("..." if start > 0 else "") + snippet + ("..." if end < len(txt) else ""),
+                            "rects": [[round(r.x0, 1), round(r.y0, 1), round(r.x1, 1), round(r.y1, 1)] for r in rects[:16]],
+                        })
+                        if len(results) >= 200:
+                            break
+                if cancel.is_set():
+                    return
+                self.searchResult.emit(search_id, json.dumps({
+                    "ok": True,
+                    "total": sum(r["count"] for r in results),
+                    "results": results,
+                }))
+            except Exception as exc:
+                if not cancel.is_set():
+                    self.searchResult.emit(search_id, json.dumps({"ok": False, "error": str(exc), "total": 0, "results": []}))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     @Slot(str, str, bool, result=str)
     def searchDocumentText(self, path: str, query: str, match_case: bool = False) -> str:
-        """Return matching page numbers, snippets, and bounding boxes for left-rail document search."""
+        """Kept for compatibility; UI uses startSearchDocument for off-thread search."""
         try:
             q = (query or "").strip()
             if not q:
                 return json.dumps({"total": 0, "results": []})
-            import pymupdf
             p = Path(path)
             mtime = p.stat().st_mtime if p.exists() else 0.0
             doc, dlock = self._cache._get_open_doc(p, mtime)
@@ -221,10 +309,89 @@ class PrismBridge(QObject):
             return json.dumps({"error": str(exc), "total": 0, "results": []})
 
     @Slot(str, result=str)
+    def getDocumentAnnotations(self, path: str) -> str:
+        """Extract all existing annotations/comments across a PDF for the Comments panel."""
+        try:
+            p = Path(path)
+            if not p.exists():
+                return json.dumps({"annotations": []})
+            mtime = p.stat().st_mtime
+            doc, dlock = self._cache._get_open_doc(p, mtime)
+            items: list[dict[str, Any]] = []
+            with dlock:
+                for pno in range(min(len(doc), 500)):
+                    page = doc[pno]
+                    for annot in page.annots() or []:
+                        info = annot.info or {}
+                        atype = annot.type[1] if annot.type and len(annot.type) > 1 else "Note"
+                        r = annot.rect
+                        items.append({
+                            "page": pno + 1,
+                            "type": atype,
+                            "author": info.get("title") or "",
+                            "content": (info.get("content") or "").strip(),
+                            "rect": [round(r.x0, 1), round(r.y0, 1), round(r.x1, 1), round(r.y1, 1)],
+                        })
+                        if len(items) >= 300:
+                            break
+                    if len(items) >= 300:
+                        break
+            return json.dumps({"annotations": items})
+        except Exception as exc:
+            return json.dumps({"error": str(exc), "annotations": []})
+
+    # --- Native Windows Print Dialog (Ctrl+P) ---
+    @Slot(str, result=str)
+    def printDocument(self, path: str) -> str:
+        p = Path(path)
+        if not p.exists() or p.suffix.lower() != ".pdf":
+            return json.dumps({"ok": False, "error": "Save the document as a PDF before printing."})
+        try:
+            from PySide6.QtGui import QImage, QPainter
+            from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+            from PySide6.QtWidgets import QDialog
+
+            printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+            dlg = QPrintDialog(printer, self._window)
+            dlg.setWindowTitle(f"Print — {p.name}")
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return json.dumps({"ok": True, "cancelled": True})
+
+            import pymupdf
+            doc = pymupdf.open(str(p))
+            try:
+                painter = QPainter(printer)
+                dpi = max(150, min(300, printer.resolution()))
+                total = len(doc)
+                from_p = max(1, printer.fromPage() or 1)
+                to_p = min(total, printer.toPage() or total)
+                if to_p < from_p:
+                    from_p, to_p = 1, total
+                first = True
+                for pno in range(from_p - 1, to_p):
+                    if not first:
+                        printer.newPage()
+                    first = False
+                    page = doc[pno]
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(dpi / 72.0, dpi / 72.0), alpha=False)
+                    img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()
+                    target = painter.viewport()
+                    scaled = img.size().scaled(target.size(), 1)  # Qt.KeepAspectRatio == 1
+                    x = (target.width() - scaled.width()) // 2
+                    y = (target.height() - scaled.height()) // 2
+                    painter.drawImage(x, y, img.scaled(scaled))
+                painter.end()
+            finally:
+                doc.close()
+            return json.dumps({"ok": True})
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": f"Could not print: {exc}"})
+
+    @Slot(str, result=str)
     def saveTextFileAs(self, suggested_name: str) -> str:
         dest, _ = QFileDialog.getSaveFileName(
             self._window,
-            "Save Document As",
+            "Save PDF As",
             str(Path.home() / "Documents" / (suggested_name or "document.pdf")),
             "PDF Documents (*.pdf);;All Files (*.*)",
         )
@@ -315,9 +482,16 @@ class PrismBridge(QObject):
         mtime = int(Path(path).stat().st_mtime * 1000) if Path(path).exists() else 0
         return f"prism://render/page?doc={urllib.parse.quote(doc_id)}&page={page_index}&dpi={dpi}&rot={rotation}&v={mtime}"
 
+    @Slot(str, int, int, int, int, result=str)
+    def getPageUrlSeq(self, path: str, page_index: int = 0, dpi: int = 120, rotation: int = 0, seq: int = 0) -> str:
+        doc_id = self._cache.register_path(path)
+        mtime = int(Path(path).stat().st_mtime * 1000) if Path(path).exists() else 0
+        return f"prism://render/page?doc={urllib.parse.quote(doc_id)}&page={page_index}&dpi={dpi}&rot={rotation}&v={mtime}&seq={seq}"
+
     @Slot(str, int, result=str)
     def getPageEditorData(self, path: str, page_index: int) -> str:
         try:
+            from .engine.editor_engine import get_page_editor_data
             p = Path(path)
             mtime = p.stat().st_mtime if p.exists() else 0.0
             doc, dlock = self._cache._get_open_doc(p, mtime)
@@ -331,13 +505,15 @@ class PrismBridge(QObject):
     @Slot(result=str)
     def getWindowsFonts(self) -> str:
         try:
+            from .engine.font_manager import list_windows_font_families
             return json.dumps(list_windows_font_families())
-        except Exception as exc:
+        except Exception:
             return json.dumps([])
 
     @Slot(str, int, result=str)
     def autoDetectFormFields(self, path: str, page_index: int) -> str:
         try:
+            from .engine.editor_engine import auto_detect_form_fields
             return json.dumps({"fields": auto_detect_form_fields(path, page_index)})
         except Exception as exc:
             return json.dumps({"error": str(exc), "fields": []})
@@ -345,6 +521,7 @@ class PrismBridge(QObject):
     @Slot(str, str, bool, bool, result=str)
     def findReplacePreview(self, path: str, query: str, match_case: bool, whole_word: bool) -> str:
         try:
+            from .engine.editor_engine import find_replace_preview
             return json.dumps(find_replace_preview(path, query, match_case, whole_word))
         except Exception as exc:
             return json.dumps({"error": str(exc), "total": 0, "matches": []})
@@ -352,6 +529,7 @@ class PrismBridge(QObject):
     @Slot(str, result=str)
     def previewTables(self, path: str) -> str:
         try:
+            from .engine.convert_from import preview_pdf_tables
             return json.dumps({"tables": preview_pdf_tables(path)})
         except Exception as exc:
             return json.dumps({"error": str(exc), "tables": []})
@@ -359,6 +537,7 @@ class PrismBridge(QObject):
     @Slot(str, result=str)
     def inspectImages(self, path: str) -> str:
         try:
+            from .engine.page_tools import inspect_embedded_images
             doc_id = self._cache.register_path(path)
             imgs = inspect_embedded_images(path)
             for im in imgs:
@@ -370,6 +549,7 @@ class PrismBridge(QObject):
     @Slot(str, result=str)
     def autoDetectBookmarks(self, path: str) -> str:
         try:
+            from .engine.page_tools import auto_detect_bookmarks
             return json.dumps({"bookmarks": auto_detect_bookmarks(path)})
         except Exception as exc:
             return json.dumps({"error": str(exc), "bookmarks": []})
@@ -377,6 +557,7 @@ class PrismBridge(QObject):
     @Slot(str, str, result=str)
     def previewSplitText(self, path: str, opts_json: str) -> str:
         try:
+            from .engine.merge_split import preview_split_by_text
             opts = json.loads(opts_json or "{}")
             rows = preview_split_by_text(path, opts.get("rectNorm"), opts.get("regex"))
             return json.dumps({"rows": rows})
@@ -386,6 +567,7 @@ class PrismBridge(QObject):
     @Slot(str, str, result=str)
     def previewRename(self, paths_json: str, opts_json: str) -> str:
         try:
+            from .engine.page_tools import preview_rename_pdfs
             paths = json.loads(paths_json or "[]")
             opts = json.loads(opts_json or "{}")
             return json.dumps({"rows": preview_rename_pdfs(paths, opts)})
@@ -407,17 +589,28 @@ class PrismBridge(QObject):
         self._store.clear_history()
         return json.dumps([])
 
-    # --- Async Tool Execution ---
+    # --- Async Cancellable Tool Execution ---
+    @Slot(str)
+    def cancelJob(self, job_id: str) -> None:
+        with self._lock:
+            ev = self._job_cancels.get(job_id)
+            if ev is not None:
+                ev.set()
+
     @Slot(str, str, str)
     def runTool(self, job_id: str, tool_id: str, payload_json: str) -> None:
         payload = json.loads(payload_json or "{}")
+        cancel_ev = threading.Event()
+        with self._lock:
+            self._job_cancels[job_id] = cancel_ev
 
         def worker() -> None:
             def prog(pct: int, msg: str = "") -> None:
                 self.jobProgress.emit(job_id, int(pct), str(msg))
 
             try:
-                res = dispatch_tool(tool_id, payload, self._store, self._html_pdf_renderer, prog)
+                from .engine.dispatcher import dispatch_tool
+                res = dispatch_tool(tool_id, payload, self._store, self._html_pdf_renderer, prog, cancel_event=cancel_ev)
                 outputs = res.get("outputs", [])
                 for out_p in outputs:
                     self._cache.invalidate_path(out_p)
@@ -446,5 +639,8 @@ class PrismBridge(QObject):
                 }))
             except Exception as exc:
                 self.jobCompleted.emit(job_id, json.dumps({"ok": False, "error": str(exc)}))
+            finally:
+                with self._lock:
+                    self._job_cancels.pop(job_id, None)
 
         threading.Thread(target=worker, daemon=True).start()
