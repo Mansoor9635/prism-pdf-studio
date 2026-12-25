@@ -1,0 +1,171 @@
+/* ==========================================================================
+   PrismPDF Studio — Precision Paper Engineering Design Tokens
+   Direction: "Drafting Folio" (Architectural drafting mat + petrol-teal ink)
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  /* Spacing Rhythm */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 8px;
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+
+  /* Architectural Geometry */
+  --radius-paper: 2px;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Chrome Dimensions */
+  --titlebar-h: 40px;
+  --toolbar-h: 42px;
+  --subbar-h: 34px;
+  --statusbar-h: 28px;
+  --rail-left-w: 224px;
+  --rail-right-w: 256px;
+
+  /* Motion System (Physical Mechanical Timing) */
+  --dur-immediate: 80ms;
+  --dur-micro: 130ms;
+  --dur-control: 170ms;
+  --dur-panel: 220ms;
+  --dur-doc: 260ms;
+
+  --ease-ink: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --ease-rail: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Light Theme — "Drafting Light" */
+html[data-theme="light"] {
+  --app-bg: #f1f2f4;
+  --workspace-bg: #e1e4e8;
+  --workspace-grid-dot: rgba(20, 28, 38, 0.085);
+  --surface-1: #fafbfc;
+  --surface-2: #f4f5f7;
+  --surface-3: #e9ecf0;
+  --surface-elevated: #ffffff;
+  --surface-active: #dcebec;
+  --surface-hover: #eaedf0;
+  --surface-pressed: #dfe3e8;
+  --surface-input: #ffffff;
+
+  --text-primary: #141920;
+  --text-secondary: #424c58;
+  --text-muted: #6c7785;
+  --text-disabled: #9ba5b1;
+  --text-on-accent: #ffffff;
+
+  --border-subtle: #d8dce2;
+  --border-strong: #b9c1cb;
+  --border-hairline: rgba(20, 25, 32, 0.09);
+
+  --accent: #0e6f78;
+  --accent-hover: #0b5a62;
+  --accent-pressed: #08484e;
+  --accent-soft: rgba(14, 111, 120, 0.11);
+  --accent-ring: rgba(14, 111, 120, 0.28);
+
+  --brass: #b45309;
+  --brass-soft: rgba(180, 83, 9, 0.11);
+  --success: #157347;
+  --success-soft: rgba(21, 115, 71, 0.11);
+  --warning: #a16207;
+  --warning-soft: rgba(161, 98, 7, 0.12);
+  --error: #b91c1c;
+  --error-soft: rgba(185, 28, 28, 0.1);
+
+  --selection-bg: rgba(14, 111, 120, 0.2);
+  --selection-line: #0e6f78;
+  --paper-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), 0 8px 24px rgba(15, 23, 42, 0.11);
+  --popover-shadow: 0 4px 12px rgba(15, 23, 42, 0.12), 0 14px 32px rgba(15, 23, 42, 0.14);
+  --scroll-thumb: rgba(20, 25, 32, 0.22);
+  --scroll-thumb-hover: rgba(20, 25, 32, 0.38);
+  --reg-mark: rgba(14, 111, 120, 0.38);
+  --scrim: rgba(15, 23, 42, 0.34);
+}
+
+/* Dark Theme — "Carbon Slate" */
+html[data-theme="dark"] {
+  --app-bg: #171a1f;
+  --workspace-bg: #101216;
+  --workspace-grid-dot: rgba(230, 234, 239, 0.055);
+  --surface-1: #1d2127;
+  --surface-2: #22272e;
+  --surface-3: #2a3038;
+  --surface-elevated: #282e36;
+  --surface-active: #1a353a;
+  --surface-hover: #292f38;
+  --surface-pressed: #313843;
+  --surface-input: #14171b;
+
+  --text-primary: #e6eaef;
+  --text-secondary: #a8b1bc;
+  --text-muted: #7b8592;
+  --text-disabled: #555e6a;
+  --text-on-accent: #07191c;
+
+  --border-subtle: #2e343d;
+  --border-strong: #444d59;
+  --border-hairline: rgba(255, 255, 255, 0.075);
+
+  --accent: #3cb1bc;
+  --accent-hover: #53c3cd;
+  --accent-pressed: #2d9aa4;
+  --accent-soft: rgba(60, 177, 188, 0.15);
+  --accent-ring: rgba(60, 177, 188, 0.36);
+
+  --brass: #e0a444;
+  --brass-soft: rgba(224, 164, 68, 0.14);
+  --success: #45c086;
+  --success-soft: rgba(69, 192, 134, 0.14);
+  --warning: #e0a444;
+  --warning-soft: rgba(224, 164, 68, 0.14);
+  --error: #ef6f6c;
+  --error-soft: rgba(239, 111, 108, 0.14);
+
+  --selection-bg: rgba(60, 177, 188, 0.28);
+  --selection-line: #3cb1bc;
+  --paper-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.55);
+  --popover-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 18px 42px rgba(0, 0, 0, 0.58);
+  --scroll-thumb: rgba(230, 234, 239, 0.18);
+  --scroll-thumb-hover: rgba(230, 234, 239, 0.34);
+  --reg-mark: rgba(60, 177, 188, 0.34);
+  --scrim: rgba(6, 8, 12, 0.62);
+}
+
+/* Reduced Motion — System Preference or In-App Setting */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-immediate: 0ms;
+    --dur-micro: 0ms;
+    --dur-control: 0ms;
+    --dur-panel: 0ms;
+    --dur-doc: 0ms;
+  }
+}
+
+html[data-reduced-motion="true"] {
+  --dur-immediate: 0ms;
+  --dur-micro: 0ms;
+  --dur-control: 0ms;
+  --dur-panel: 0ms;
+  --dur-doc: 0ms;
+}
