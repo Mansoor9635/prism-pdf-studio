@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Precision layered document prism motif -->
+    <path
+        android:fillColor="#88FFFFFF"
+        android:pathData="M34,26 L64,26 L74,36 L74,80 L34,80 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,30 L60,30 L70,40 L70,84 L30,84 Z" />
+    <path
+        android:fillColor="#BFD9FA"
+        android:pathData="M60,30 L70,40 L60,40 Z" />
+    <path
+        android:fillColor="#0A66D6"
+        android:pathData="M38,48 L62,48 L62,51 L38,51 Z" />
+    <path
+        android:fillColor="#0A66D6"
+        android:pathData="M38,57 L58,57 L58,60 L38,60 Z" />
+    <path
+        android:fillColor="#4EA1FF"
+        android:pathData="M38,66 L52,66 L52,69 L38,69 Z" />
+</vector>
