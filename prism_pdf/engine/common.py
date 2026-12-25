@@ -319,6 +319,19 @@ class DocumentCache:
         self._open_docs: OrderedDict[str, tuple[float, pymupdf.Document, threading.Lock]] = OrderedDict()
         self._docs: dict[str, str] = {}
         self._rev: dict[str, str] = {}
+        self._min_render_seq: dict[str, int] = {}
+
+    def cancel_stale_renders(self, doc_id: str, min_seq: int) -> None:
+        with self._lock:
+            prev = self._min_render_seq.get(doc_id, 0)
+            if min_seq > prev:
+                self._min_render_seq[doc_id] = min_seq
+
+    def is_render_cancelled(self, doc_id: str, seq: int) -> bool:
+        if seq <= 0:
+            return False
+        with self._lock:
+            return seq < self._min_render_seq.get(doc_id, 0)
 
     def register_path(self, path: str) -> str:
         norm = str(Path(path).resolve())
@@ -488,6 +501,7 @@ class AppDataStore:
         with self._lock:
             defaults = {
                 "theme": "light",
+                "themeMode": "system",
                 "outputDir": str(self.outputs_dir),
                 "backdrop": "mica",
                 "reducedMotion": False,
@@ -498,7 +512,6 @@ class AppDataStore:
             }
             saved = self._read_json(self._settings_file, {})
             if isinstance(saved, dict):
-                # Migrate legacy theme identifiers cleanly
                 t = saved.get("theme")
                 if t == "obsidian":
                     saved["theme"] = "dark"
