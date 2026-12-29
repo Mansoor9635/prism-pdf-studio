@@ -2,7 +2,7 @@
 
 A native, 100% offline **Windows 11 desktop & Android PDF viewer, editor, and converter**.
 
-- **Windows Desktop (`prism_pdf/`):** Built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, and a calm **Windows 11 Fluent Design** interface.
+- **Windows Desktop (`prism_pdf/`):** Built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, an action-first 4-view hub (`Home`, `Tools`, `Files`, `History`), system-wide custom theme & accent personalization, and **Windows 11 Fluent Design**.
 - **Android Mobile & Tablet (`android/`):** Native **Kotlin + Jetpack Compose** app with an action-first 4-tab UI (`Home`, `Tools`, `Files`, `History`), system-wide custom theme & accent personalization, **Haze 2.3.0** tiered frosted & liquid glass overlays, **PdfRenderer**, **PdfBox-Android**, bundled offline **ML Kit OCR**, and pure-Kotlin OOXML/CSV writers.
 
 Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's workflows), inline text editing, off-thread cancellable search, memory-bounded rendering, and optional **GitHub Releases** updates.
@@ -11,15 +11,12 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Download & Install (Windows 10/11 x64)
 
-- **Latest Release:** [PrismPDF Studio v1.2.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.2.0)
-- **Direct Installer Download:** [PrismPDFStudio_Setup_1.2.0.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio_Setup_1.2.0.exe) (`366 MB` · per-user install, no admin required)
-- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.2.0.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.0/PrismPDFStudio_Setup_1.2.0.exe.sha256)
-  ```text
-  7b2c1bae4b8e6671d0b4dd4ecdac02d0cd838913b59bdc0f7bfb8a96e504f026
-  ```
+- **Latest Release:** [PrismPDF Studio v1.3.1](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.3.1)
+- **Direct Installer Download:** [PrismPDFStudio_Setup_1.3.1.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.1/PrismPDFStudio_Setup_1.3.1.exe) (`~366 MB` · per-user install, no admin required)
+- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.3.1.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.1/PrismPDFStudio_Setup_1.3.1.exe.sha256)
 - **Verify locally (optional):**
   ```powershell
-  (Get-FileHash .\PrismPDFStudio_Setup_1.2.0.exe -Algorithm SHA256).Hash.ToLower()
+  (Get-FileHash .\PrismPDFStudio_Setup_1.3.1.exe -Algorithm SHA256).Hash.ToLower()
   ```
 - **In-place upgrades:** Running a newer installer upgrades directly over your existing installation without uninstalling first, keeping settings, history, and saved signatures intact.
 
@@ -75,10 +72,11 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 
 ## Key Features
 
-### Windows 11 Fluent Interface (v1.2.0)
-- **Content-first neutral design:** `Segoe UI Variable` typography (`12 / 14 / 16 / 20 px`, regular/semibold), strict `4px` spacing grid, `4px` control / `8px` dialog radii, single Fluent Blue accent (`#0F6CBD` light / `#479EF5` dark), zero decorative gradients or emoji icons.
-- **117 offline Microsoft Fluent System Icons** bundled locally (`prism_pdf/web/assets/fluent-icons.js`, MIT licensed, ~87 KB).
-- **4 Theme Modes:** **System** (follows Windows `prefers-color-scheme` and `forced-colors`), **Light**, **Dark**, and **High Contrast**, plus **Reduce motion** support (`prefers-reduced-motion` + in-app toggle).
+### Windows Desktop Interface & Custom Theme Engine (v1.3.1)
+- **Action-First Hub & Persistent 4-View Navigation:** Left sidebar rail with **`Home`**, **`Tools` (43)**, **`Files`**, and **`History`** plus compact **Appearance** and **Settings** shortcuts. Home features `Open a PDF` + `Create blank PDF`, Explorer drop target, up to 3 compact **Recent files** rows with real page thumbnails and overflow menu (`Open`, `Rename…`, `Show in Explorer`, `Details…`, `Remove from recent`), and a customizable 4-column **Quick tools** grid (7 pins + `More tools`).
+- **All 43 Tools Hub & Universal Search (`Ctrl+K`):** Accurate 7-category filtering (`Edit & Sign`, `Organize`, `Convert`, `Optimize`, `Protect`, `Create`, `Utilities`), A–Z sort, favorite star & Home quick-pin toggles, and instant local synonym search (e.g. `"Reduce size"` → `Compress`, `"Lock document"` → `Protect`, `"Pictures to PDF"` → `Images to PDF`) across tools, documents, and recent searches.
+- **System-Wide Custom Theme Engine (`Settings → Appearance`):** `System` / `Light` / `Dark` / `High contrast` modes, default layered dark palette (`#101216` / `#1A1E24` / `#252B34` / `#303641` / **Prism Blue `#509CF8`**), **12 curated accent presets** (6×2 grid), native `<canvas>` **Custom Color Picker** (2D HSV pad + rainbow hue bar + validated hex input + live WCAG contrast readout), optional **Windows system accent color** (DWM registry detection), live preview card, and **Reset appearance**. Actual PDF content and document ink/annotation palettes remain untouched.
+- **117+ offline Microsoft Fluent System Icons** bundled locally (`prism_pdf/web/assets/fluent-icons.js`, MIT licensed) plus matching inline icons.
 - **Slim 36px Tabbed Titlebar:** Open multiple PDFs side-by-side in tabs (`Ctrl+Tab`, `Ctrl+W`, middle-click close, deduplicated reopen) with per-tab scroll/zoom/undo preservation and unsaved-changes indicators & close guards.
 - **Compact Grouped Responsive Toolbar:** `View`, `Annotate`, `Edit`, `Organise pages`, and `Sign` groups with pinned `Save` (`Ctrl+S`) and `⋯` overflow menu so controls remain reachable even at `1024×680`.
 - **Collapsible Left Panel:** `Thumbnails` (lazy virtualized), `Bookmarks`, `Search` (off-thread cancellable with bounding-box highlights), `Comments` (existing PDF annotations + pending comments with jump/delete), and `Attachments`.
