@@ -1,7 +1,5 @@
-"""Centralized WCAG-aware theme engine, preset palette, HSV/hex utilities & Windows accent reader.
-
-Mirrors the Android `ThemeEngine.kt` math so both desktop and mobile share identical
-preset colors, tonal derivation, and accessibility guarantees (zero extra dependencies).
+"""Centralized WCAG-aware theme engine with Emerald-first identity, curated presets,
+HSV/hex utilities, and Windows DWM system accent reader (zero extra dependencies).
 """
 
 from __future__ import annotations
@@ -11,30 +9,38 @@ import re
 import sys
 from typing import Any
 
-DEFAULT_PRESET_ID = "prism_blue"
-DEFAULT_ACCENT_HEX = "#509CF8"
+DEFAULT_PRESET_ID = "emerald"
+DEFAULT_ACCENT_HEX = "#20BF91"
 
 ACCENT_PRESETS: list[dict[str, str]] = [
-    {"id": "prism_blue", "name": "Prism Blue", "hex": "#509CF8"},
-    {"id": "indigo", "name": "Indigo", "hex": "#6366F1"},
-    {"id": "purple", "name": "Purple", "hex": "#8B5CF6"},
-    {"id": "violet", "name": "Violet", "hex": "#A855F7"},
-    {"id": "pink", "name": "Pink", "hex": "#EC4899"},
-    {"id": "rose", "name": "Rose", "hex": "#F43F5E"},
-    {"id": "coral", "name": "Coral", "hex": "#F97316"},
-    {"id": "amber", "name": "Amber", "hex": "#F59E0B"},
-    {"id": "emerald", "name": "Emerald", "hex": "#10B981"},
+    {"id": "emerald", "name": "Emerald", "hex": "#20BF91"},
+    {"id": "blue", "name": "Blue", "hex": "#3B82F6"},
+    {"id": "periwinkle", "name": "Periwinkle", "hex": "#6E85F7"},
+    {"id": "violet", "name": "Violet", "hex": "#8B5CF6"},
+    {"id": "rose", "name": "Rose", "hex": "#E85D75"},
+    {"id": "amber", "name": "Amber", "hex": "#E5A93D"},
     {"id": "teal", "name": "Teal", "hex": "#14B8A6"},
-    {"id": "cyan", "name": "Cyan", "hex": "#06B6D4"},
     {"id": "slate", "name": "Slate", "hex": "#64748B"},
 ]
+
+# Legacy preset aliases so previously persisted settings upgrade seamlessly
+_LEGACY_PRESET_MAP: dict[str, str] = {
+    "prism_blue": "blue",
+    "indigo": "periwinkle",
+    "purple": "violet",
+    "pink": "rose",
+    "coral": "amber",
+    "cyan": "teal",
+}
 
 PRESET_BY_ID: dict[str, dict[str, str]] = {p["id"]: p for p in ACCENT_PRESETS}
 _HEX_RE = re.compile(r"^[0-9A-F]+$")
 
 
 def preset_or_default(preset_id: str | None) -> dict[str, str]:
-    return PRESET_BY_ID.get(str(preset_id or ""), ACCENT_PRESETS[0])
+    raw = str(preset_id or "").strip().lower()
+    raw = _LEGACY_PRESET_MAP.get(raw, raw)
+    return PRESET_BY_ID.get(raw, ACCENT_PRESETS[0])
 
 
 def parse_hex_color(raw: str | None) -> str | None:
@@ -56,9 +62,9 @@ def parse_hex_color(raw: str | None) -> str | None:
 def validate_hex_error(raw: str | None) -> str | None:
     trimmed = str(raw or "").strip()
     if not trimmed:
-        return "Enter a color code like #509CF8."
+        return "Enter a color code like #20BF91."
     if parse_hex_color(trimmed) is None:
-        return "Enter a valid color code (e.g. #509CF8 or #59F)."
+        return "Enter a valid color code (for example #20BF91 or #2B9)."
     return None
 
 
@@ -97,8 +103,8 @@ def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
 
 def best_on_color(bg_hex: str) -> str:
     white = "#FFFFFF"
-    black = "#000000"
-    return white if contrast_ratio(white, bg_hex) >= contrast_ratio(black, bg_hex) else black
+    deep = "#071C17"
+    return white if contrast_ratio(white, bg_hex) >= contrast_ratio(deep, bg_hex) else deep
 
 
 def hex_to_hsv(hex_color: str) -> tuple[float, float, float]:
@@ -154,43 +160,53 @@ def blend_hex(base_hex: str, target_hex: str, fraction: float) -> str:
 
 
 def derive_accessible_accent(seed_hex: str, is_dark: bool, surface_hex: str) -> str:
-    """Tune an arbitrary seed accent so it stays readable against the active surface and button text."""
+    """Tune any user seed accent to pass WCAG AA button & surface contrast while preserving hue."""
     h, s, v = hex_to_hsv(parse_hex_color(seed_hex) or DEFAULT_ACCENT_HEX)
     if is_dark:
         candidate = hsv_to_hex(h, min(s, 0.88), max(v, 0.72))
     else:
-        candidate = hsv_to_hex(h, min(s, 0.95), min(v, 0.78))
+        candidate = hsv_to_hex(h, min(s, 0.92), min(v, 0.66))
 
     guard = 0
     while contrast_ratio(candidate, surface_hex) < 3.6 and guard < 12:
-        candidate = blend_hex(candidate, "#FFFFFF" if is_dark else "#0A0F18", 0.14)
+        candidate = blend_hex(candidate, "#FFFFFF" if is_dark else "#0A1412", 0.14)
         guard += 1
 
     if contrast_ratio(best_on_color(candidate), candidate) < 4.5:
-        candidate = blend_hex(candidate, "#FFFFFF" if is_dark else "#000000", 0.12)
+        candidate = blend_hex(candidate, "#FFFFFF" if is_dark else "#000000", 0.14)
     return candidate
 
 
 def build_theme_tokens(seed_hex: str, theme: str = "dark") -> dict[str, str]:
     """Generate tonal CSS custom property tokens for `light` or `dark` theme."""
     is_dark = theme == "dark"
-    surface_hex = "#1A1E24" if is_dark else "#FFFFFF"
-    accent = derive_accessible_accent(seed_hex, is_dark=is_dark, surface_hex=surface_hex)
-    on_accent = best_on_color(accent)
-    accent_hover = blend_hex(accent, "#FFFFFF" if is_dark else "#000000", 0.10)
-    accent_pressed = blend_hex(accent, "#FFFFFF" if is_dark else "#000000", 0.18)
-    accent_container = blend_hex(surface_hex, accent, 0.22 if is_dark else 0.12)
+    surface_hex = "#181C22" if is_dark else "#FFFFFF"
+    norm_seed = parse_hex_color(seed_hex) or DEFAULT_ACCENT_HEX
 
-    if is_dark:
-        cand_on_cont = blend_hex(accent, "#FFFFFF", 0.35)
-        on_container = cand_on_cont if contrast_ratio(cand_on_cont, accent_container) >= 4.5 else "#F1F5F9"
+    # Keep the crafted emerald signature palette exact when using the default seed on dark theme.
+    if is_dark and norm_seed == "#20BF91":
+        accent = "#20BF91"
+        on_accent = "#071C17"
+        accent_hover = "#32CEA0"
+        accent_pressed = "#17A47C"
+        accent_container = "#173B34"
+        on_container = "#8BE7CB"
     else:
-        cand_on_cont = blend_hex(accent, "#0A0F18", 0.30)
-        guard = 0
-        while contrast_ratio(cand_on_cont, accent_container) < 4.5 and guard < 10:
-            cand_on_cont = blend_hex(cand_on_cont, "#0A0F18", 0.18)
-            guard += 1
-        on_container = cand_on_cont
+        accent = derive_accessible_accent(norm_seed, is_dark=is_dark, surface_hex=surface_hex)
+        on_accent = best_on_color(accent)
+        accent_hover = blend_hex(accent, "#FFFFFF" if is_dark else "#000000", 0.12)
+        accent_pressed = blend_hex(accent, "#000000", 0.14 if is_dark else 0.20)
+        accent_container = blend_hex(surface_hex, accent, 0.20 if is_dark else 0.12)
+        if is_dark:
+            cand_on_cont = blend_hex(accent, "#FFFFFF", 0.40)
+            on_container = cand_on_cont if contrast_ratio(cand_on_cont, accent_container) >= 4.5 else "#F3F5F7"
+        else:
+            cand_on_cont = blend_hex(accent, "#071C17", 0.34)
+            guard = 0
+            while contrast_ratio(cand_on_cont, accent_container) < 4.5 and guard < 10:
+                cand_on_cont = blend_hex(cand_on_cont, "#071C17", 0.18)
+                guard += 1
+            on_container = cand_on_cont
 
     return {
         "accent": accent,
@@ -199,14 +215,14 @@ def build_theme_tokens(seed_hex: str, theme: str = "dark") -> dict[str, str]:
         "accentPressed": accent_pressed,
         "accentContainer": accent_container,
         "onAccentContainer": on_container,
-        "accentSoft": hex_to_rgba(accent, 0.20 if is_dark else 0.12),
-        "accentRing": hex_to_rgba(accent, 0.42 if is_dark else 0.35),
-        "accentBorder": hex_to_rgba(accent, 0.55 if is_dark else 0.45),
-        "accentDisabled": hex_to_rgba(accent, 0.38),
-        "progressTrack": hex_to_rgba(accent, 0.24 if is_dark else 0.18),
-        "selectionBg": hex_to_rgba(accent, 0.30 if is_dark else 0.22),
+        "accentSoft": hex_to_rgba(accent, 0.16 if is_dark else 0.10),
+        "accentRing": hex_to_rgba(accent, 0.40 if is_dark else 0.34),
+        "accentBorder": hex_to_rgba(accent, 0.50 if is_dark else 0.44),
+        "accentDisabled": hex_to_rgba(accent, 0.36),
+        "progressTrack": hex_to_rgba(accent, 0.22 if is_dark else 0.18),
+        "selectionBg": hex_to_rgba(accent, 0.28 if is_dark else 0.20),
         "selectionLine": accent,
-        "searchHitActiveBg": hex_to_rgba(accent, 0.36 if is_dark else 0.28),
+        "searchHitActiveBg": hex_to_rgba(accent, 0.34 if is_dark else 0.26),
         "surfaceActive": accent_container,
     }
 
@@ -221,7 +237,6 @@ def get_windows_accent_color() -> str | None:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\DWM") as key:
             val, _typ = winreg.QueryValueEx(key, "AccentColor")
             if isinstance(val, int):
-                # Windows DWORD AccentColor is ABGR (0xAABBGGRR)
                 r = val & 0xFF
                 g = (val >> 8) & 0xFF
                 b = (val >> 16) & 0xFF

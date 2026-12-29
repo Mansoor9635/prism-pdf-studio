@@ -1,24 +1,29 @@
-/* Client-side WCAG-aware Theme Engine (mirrors prism_pdf/theme_engine.py & Android ThemeEngine.kt).
-   Updates CSS custom properties instantaneously with zero flicker and zero extra dependencies. */
+/* Client-side WCAG-aware Theme Engine — Emerald-first identity (mirrors prism_pdf/theme_engine.py).
+   Updates CSS custom properties instantaneously with zero flicker and zero dependencies. */
 
 window.PrismThemeEngine = (() => {
-  const DEFAULT_PRESET_ID = "prism_blue";
-  const DEFAULT_ACCENT_HEX = "#509CF8";
+  const DEFAULT_PRESET_ID = "emerald";
+  const DEFAULT_ACCENT_HEX = "#20BF91";
 
   const DEFAULT_PRESETS = [
-    { id: "prism_blue", name: "Prism Blue", hex: "#509CF8" },
-    { id: "indigo", name: "Indigo", hex: "#6366F1" },
-    { id: "purple", name: "Purple", hex: "#8B5CF6" },
-    { id: "violet", name: "Violet", hex: "#A855F7" },
-    { id: "pink", name: "Pink", hex: "#EC4899" },
-    { id: "rose", name: "Rose", hex: "#F43F5E" },
-    { id: "coral", name: "Coral", hex: "#F97316" },
-    { id: "amber", name: "Amber", hex: "#F59E0B" },
-    { id: "emerald", name: "Emerald", hex: "#10B981" },
+    { id: "emerald", name: "Emerald", hex: "#20BF91" },
+    { id: "blue", name: "Blue", hex: "#3B82F6" },
+    { id: "periwinkle", name: "Periwinkle", hex: "#6E85F7" },
+    { id: "violet", name: "Violet", hex: "#8B5CF6" },
+    { id: "rose", name: "Rose", hex: "#E85D75" },
+    { id: "amber", name: "Amber", hex: "#E5A93D" },
     { id: "teal", name: "Teal", hex: "#14B8A6" },
-    { id: "cyan", name: "Cyan", hex: "#06B6D4" },
     { id: "slate", name: "Slate", hex: "#64748B" },
   ];
+
+  const LEGACY_MAP = {
+    prism_blue: "blue",
+    indigo: "periwinkle",
+    purple: "violet",
+    pink: "rose",
+    coral: "amber",
+    cyan: "teal",
+  };
 
   const DYNAMIC_VARS = [
     "--accent",
@@ -42,7 +47,7 @@ window.PrismThemeEngine = (() => {
   let presets = [...DEFAULT_PRESETS];
 
   function setPresets(list) {
-    if (Array.isArray(list) && list.length >= 6) presets = list;
+    if (Array.isArray(list) && list.length >= 4) presets = list;
   }
 
   function getPresets() {
@@ -50,7 +55,8 @@ window.PrismThemeEngine = (() => {
   }
 
   function presetOrDefault(id) {
-    return presets.find((p) => p.id === id) || presets[0];
+    const key = LEGACY_MAP[String(id || "").toLowerCase()] || String(id || "").toLowerCase();
+    return presets.find((p) => p.id === key) || presets[0];
   }
 
   function parseHexColor(raw) {
@@ -65,8 +71,8 @@ window.PrismThemeEngine = (() => {
 
   function validateHexError(raw) {
     const trimmed = String(raw ?? "").trim();
-    if (!trimmed) return "Enter a color code like #509CF8.";
-    if (!parseHexColor(trimmed)) return "Enter a valid color code (e.g. #509CF8 or #59F).";
+    if (!trimmed) return "Enter a color code like #20BF91.";
+    if (!parseHexColor(trimmed)) return "Enter a valid color code (for example #20BF91 or #2B9).";
     return null;
   }
 
@@ -101,13 +107,11 @@ window.PrismThemeEngine = (() => {
   function contrastRatio(fgHex, bgHex) {
     const l1 = relativeLuminance(fgHex);
     const l2 = relativeLuminance(bgHex);
-    const lighter = Math.max(l1, l2);
-    const darker = Math.min(l1, l2);
-    return (lighter + 0.05) / (darker + 0.05);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
 
   function bestOnColor(bgHex) {
-    return contrastRatio("#FFFFFF", bgHex) >= contrastRatio("#000000", bgHex) ? "#FFFFFF" : "#000000";
+    return contrastRatio("#FFFFFF", bgHex) >= contrastRatio("#071C17", bgHex) ? "#FFFFFF" : "#071C17";
   }
 
   function hexToHsv(hex) {
@@ -122,8 +126,7 @@ window.PrismThemeEngine = (() => {
       else h = 60 * (((r - g) / delta) + 4);
     }
     if (h < 0) h += 360;
-    const s = maxC < 1e-5 ? 0 : delta / maxC;
-    return [h, Math.max(0, Math.min(1, s)), Math.max(0, Math.min(1, maxC))];
+    return [h, maxC < 1e-5 ? 0 : delta / maxC, maxC];
   }
 
   function hsvToHex(hue, sat, val) {
@@ -154,40 +157,50 @@ window.PrismThemeEngine = (() => {
     const [h, s, v] = hexToHsv(parseHexColor(seedHex) || DEFAULT_ACCENT_HEX);
     let candidate = isDark
       ? hsvToHex(h, Math.min(s, 0.88), Math.max(v, 0.72))
-      : hsvToHex(h, Math.min(s, 0.95), Math.min(v, 0.78));
+      : hsvToHex(h, Math.min(s, 0.92), Math.min(v, 0.66));
 
     let guard = 0;
     while (contrastRatio(candidate, surfaceHex) < 3.6 && guard < 12) {
-      candidate = blendHex(candidate, isDark ? "#FFFFFF" : "#0A0F18", 0.14);
+      candidate = blendHex(candidate, isDark ? "#FFFFFF" : "#0A1412", 0.14);
       guard++;
     }
     if (contrastRatio(bestOnColor(candidate), candidate) < 4.5) {
-      candidate = blendHex(candidate, isDark ? "#FFFFFF" : "#000000", 0.12);
+      candidate = blendHex(candidate, isDark ? "#FFFFFF" : "#000000", 0.14);
     }
     return candidate;
   }
 
   function buildTokens(seedHex, effectiveTheme) {
     const isDark = effectiveTheme === "dark";
-    const surfaceHex = isDark ? "#1A1E24" : "#FFFFFF";
-    const accent = deriveAccessibleAccent(seedHex, isDark, surfaceHex);
-    const onAccent = bestOnColor(accent);
-    const accentHover = blendHex(accent, isDark ? "#FFFFFF" : "#000000", 0.10);
-    const accentPressed = blendHex(accent, isDark ? "#FFFFFF" : "#000000", 0.18);
-    const accentContainer = blendHex(surfaceHex, accent, isDark ? 0.22 : 0.12);
+    const surfaceHex = isDark ? "#181C22" : "#FFFFFF";
+    const normSeed = parseHexColor(seedHex) || DEFAULT_ACCENT_HEX;
 
-    let onContainer;
-    if (isDark) {
-      const light = blendHex(accent, "#FFFFFF", 0.35);
-      onContainer = contrastRatio(light, accentContainer) >= 4.5 ? light : "#F1F5F9";
+    let accent, onAccent, accentHover, accentPressed, accentContainer, onContainer;
+    if (isDark && normSeed === "#20BF91") {
+      accent = "#20BF91";
+      onAccent = "#071C17";
+      accentHover = "#32CEA0";
+      accentPressed = "#17A47C";
+      accentContainer = "#173B34";
+      onContainer = "#8BE7CB";
     } else {
-      let dark = blendHex(accent, "#0A0F18", 0.30);
-      let guard = 0;
-      while (contrastRatio(dark, accentContainer) < 4.5 && guard < 10) {
-        dark = blendHex(dark, "#0A0F18", 0.18);
-        guard++;
+      accent = deriveAccessibleAccent(normSeed, isDark, surfaceHex);
+      onAccent = bestOnColor(accent);
+      accentHover = blendHex(accent, isDark ? "#FFFFFF" : "#000000", 0.12);
+      accentPressed = blendHex(accent, "#000000", isDark ? 0.14 : 0.20);
+      accentContainer = blendHex(surfaceHex, accent, isDark ? 0.20 : 0.12);
+      if (isDark) {
+        const light = blendHex(accent, "#FFFFFF", 0.40);
+        onContainer = contrastRatio(light, accentContainer) >= 4.5 ? light : "#F3F5F7";
+      } else {
+        let dark = blendHex(accent, "#071C17", 0.34);
+        let guard = 0;
+        while (contrastRatio(dark, accentContainer) < 4.5 && guard < 10) {
+          dark = blendHex(dark, "#071C17", 0.18);
+          guard++;
+        }
+        onContainer = dark;
       }
-      onContainer = dark;
     }
 
     return {
@@ -198,13 +211,13 @@ window.PrismThemeEngine = (() => {
       accentContainer,
       onContainer,
       surfaceHex,
-      accentSoft: hexToRgba(accent, isDark ? 0.20 : 0.12),
-      accentBorder: hexToRgba(accent, isDark ? 0.55 : 0.45),
-      accentDisabled: hexToRgba(accent, 0.38),
-      accentRing: hexToRgba(accent, isDark ? 0.42 : 0.35),
-      progressTrack: hexToRgba(accent, isDark ? 0.24 : 0.18),
-      selectionBg: hexToRgba(accent, isDark ? 0.30 : 0.22),
-      searchHitActiveBg: hexToRgba(accent, isDark ? 0.36 : 0.28),
+      accentSoft: hexToRgba(accent, isDark ? 0.16 : 0.10),
+      accentBorder: hexToRgba(accent, isDark ? 0.50 : 0.44),
+      accentDisabled: hexToRgba(accent, 0.36),
+      accentRing: hexToRgba(accent, isDark ? 0.40 : 0.34),
+      progressTrack: hexToRgba(accent, isDark ? 0.22 : 0.18),
+      selectionBg: hexToRgba(accent, isDark ? 0.28 : 0.20),
+      searchHitActiveBg: hexToRgba(accent, isDark ? 0.34 : 0.26),
     };
   }
 
@@ -225,7 +238,6 @@ window.PrismThemeEngine = (() => {
   function applyPaletteToDocument(seedHex, effectiveTheme) {
     const root = document.documentElement;
     if (effectiveTheme === "high-contrast") {
-      // Preserve strict WCAG AAA High Contrast tokens defined in design-tokens.css
       DYNAMIC_VARS.forEach((k) => root.style.removeProperty(k));
       return null;
     }
@@ -241,7 +253,7 @@ window.PrismThemeEngine = (() => {
     root.style.setProperty("--accent-disabled", t.accentDisabled);
     root.style.setProperty("--accent-ring", t.accentRing);
     root.style.setProperty("--progress-track", t.progressTrack);
-    root.style.setProperty("--nav-indicator", t.accentSoft);
+    root.style.setProperty("--nav-indicator", t.accentContainer);
     root.style.setProperty("--selection-bg", t.selectionBg);
     root.style.setProperty("--selection-line", t.accent);
     root.style.setProperty("--search-hit-active-bg", t.searchHitActiveBg);

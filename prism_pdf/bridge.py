@@ -21,6 +21,8 @@ from .catalog import (
     DEFAULT_QUICK_TOOL_IDS,
     HUB_CATEGORIES,
     QUICK_LABEL_OVERRIDES,
+    QUICK_SUBTITLE_OVERRIDES,
+    TOOL_FORMAT_TAGS,
     TOOL_SYNONYMS,
     TOOLS,
     hub_category_for,
@@ -79,6 +81,8 @@ class PrismBridge(QObject):
                 **t,
                 "hubCategory": hub_category_for(t["id"]),
                 "quickLabel": QUICK_LABEL_OVERRIDES.get(t["id"], t["name"]),
+                "quickSubtitle": QUICK_SUBTITLE_OVERRIDES.get(t["id"], t["subtitle"]),
+                "formatTag": TOOL_FORMAT_TAGS.get(t["id"], ""),
                 "synonyms": TOOL_SYNONYMS.get(t["id"], []),
             }
             for t in TOOLS
@@ -121,6 +125,25 @@ class PrismBridge(QObject):
     @Slot(str, result=str)
     def removeRecent(self, path: str) -> str:
         return json.dumps(self._store.remove_recent(path))
+
+    @Slot(result=str)
+    def clearRecents(self) -> str:
+        return json.dumps(self._store.clear_recents())
+
+    @Slot(str, result=str)
+    def togglePinRecent(self, path: str) -> str:
+        return json.dumps(self._store.toggle_pin_recent(path))
+
+    @Slot(float, str, result=str)
+    def removeHistoryEntry(self, timestamp: float, primary_output: str) -> str:
+        return json.dumps(self._store.remove_history_entry(timestamp, primary_output))
+
+    @Slot(result=str)
+    def clearAllStoredData(self) -> str:
+        self._store.clear_history()
+        self._store.clear_recents()
+        self._store.clear_recent_searches()
+        return json.dumps({"ok": True})
 
     @Slot(str, str, result=str)
     def renameDocumentFile(self, path: str, new_name: str) -> str:

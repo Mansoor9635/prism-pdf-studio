@@ -151,6 +151,12 @@
     } catch (_) {}
   }
 
+  function applyDensity(density) {
+    const valid = density === "compact" ? "compact" : "comfortable";
+    appState.settings.density = valid;
+    document.documentElement.setAttribute("data-density", valid);
+  }
+
   function applyReducedMotion(enabled) {
     appState.settings.reducedMotion = Boolean(enabled);
     document.documentElement.setAttribute("data-reduced-motion", enabled ? "true" : "false");
@@ -235,6 +241,10 @@
     appState.tabs.forEach((t) => {
       if (t.el) t.el.classList.toggle("hidden", t.id !== tabId);
     });
+    // Avoid duplicating search/settings chrome while already inside the Hub sidebar & Home search bar
+    const onHub = found.type === "home";
+    document.getElementById("btnCommandPalette")?.classList.toggle("hidden", onHub);
+    document.getElementById("btnSettings")?.classList.toggle("hidden", onHub);
     renderTabStrip();
   }
 
@@ -314,13 +324,13 @@
     renderDashboard(home.el);
   }
 
-  function launchTool(toolId, initialFiles = []) {
+  function launchTool(toolId, initialFiles = [], forceNewTab = false) {
     const tool = getToolById(toolId);
     if (!tool) return;
 
     // Deduplicate if opening the exact same single PDF already open in an editor tab
     const firstFile = initialFiles[0];
-    if (firstFile && firstFile.path && tool.workspace === "editor") {
+    if (!forceNewTab && firstFile && firstFile.path && tool.workspace === "editor") {
       const existing = appState.tabs.find((t) => t.filePath === firstFile.path && t.toolId === "pdf-editor");
       if (existing) {
         activateTab(existing.id);
@@ -400,37 +410,37 @@
     if (window.PrismHub) window.PrismHub.renderHub(el);
   }
 
-  /* ======================================================================
-     Settings, Appearance (Custom Theme Engine) & GitHub Releases Updater
-     ====================================================================== */
-  function openSettingsModal(initialTab) {
-    if (initialTab === "appearance" || initialTab === "general") {
-      appState.activeSettingsTab = initialTab;
+  function navigateHub(nav = "home", settingsCat) {
+    let home = appState.tabs.find((t) => t.id === "tab_home");
+    if (!home) {
+      const el = document.createElement("div");
+      el.className = "tab-pane";
+      viewport.appendChild(el);
+      home = { id: "tab_home", type: "home", title: "Home", dirty: false, el };
+      appState.tabs.unshift(home);
     }
-    showModal(`<div id="settingsModalBody"></div>`, (card, closeFn) => {
-      activeUpdateModalRef = { card, close: closeFn };
-      renderSettingsModalBody(card, closeFn);
-    });
-    const backdrop = document.getElementById("appModal");
-    const origClick = backdrop.onclick;
-    backdrop.onclick = (e) => {
-      if (e.target === backdrop) {
-        activeUpdateModalRef = null;
-        if (origClick) origClick(e);
-      }
-    };
+    activateTab("tab_home");
+    if (window.PrismHub) window.PrismHub.renderHub(home.el, nav, settingsCat);
   }
 
-  function renderSettingsModalBody(card, closeFn) {
+  /* ======================================================================
+     Settings & GitHub Releases Updater (renders inline inside Settings screen)
+     ====================================================================== */
+  function openSettingsModal(initialTab) {
+    const cat = initialTab === "general" ? "about" : (initialTab || "appearance");
+    navigateHub("settings", cat);
+  }
+
+  function renderUpdaterPanel(mountEl, rerender) {
+    if (!mountEl) return;
     const s = appState.settings;
     const st = appState.updateStatus;
     const res = st.result;
     const dl = st.downloaded;
-    const tab = appState.activeSettingsTab || "appearance";
 
     let statusHtml = "";
     if (st.checking) {
-      statusHtml = `<div style="font-size:12px;color:var(--text-secondary);">Checking GitHub Releases…</div>`;
+      statusHtml = `<div class="setting-desc">Checking GitHub Releases…</div>`;
     } else if (st.downloading) {
       statusHtml = `
         <div style="font-size:12px;color:var(--text-primary);" id="updProgMsg">${escHtml(st.progressMsg || "Downloading update…")}</div>
@@ -442,181 +452,104 @@
       `;
     } else if (dl && dl.ok) {
       statusHtml = `
-        <div style="padding:12px;border-radius:6px;background:var(--success-soft);border:1px solid var(--success);font-size:12px;">
+        <div class="upd-box is-success">
           <div style="font-weight:600;color:var(--success);display:flex;align-items:center;gap:8px;">
             ${iconSvg("checkCircle", 16, "var(--success)")} Ready to install in place (${dl.verified ? "SHA-256 verified" : "Downloaded"})
           </div>
-          <div style="color:var(--text-secondary);margin-top:4px;" class="mono">
-            ${escHtml(fmtBytes(dl.sizeBytes))} · ${escHtml((dl.sha256 || "").slice(0, 16))}…
-          </div>
-          <div style="margin-top:8px;">
-            <button class="btn-primary" id="updInstallNowBtn">${iconSvg("refresh", 14, "currentColor")} Install &amp; Restart</button>
-          </div>
+          <div style="color:var(--text-secondary);margin-top:4px;" class="mono">${escHtml(fmtBytes(dl.sizeBytes))} · ${escHtml((dl.sha256 || "").slice(0, 16))}…</div>
+          <div style="margin-top:8px;"><button class="btn-primary" id="updInstallNowBtn">${iconSvg("refresh", 14, "currentColor")} Install and restart</button></div>
         </div>
       `;
     } else if (res && !res.ok) {
-      statusHtml = `
-        <div style="padding:8px 12px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary);">
-          ${escHtml(res.error || "Update check failed. Verify the repository slug and internet connection.")}
-        </div>
-      `;
+      statusHtml = `<div class="upd-box">${escHtml(res.error || "Update check failed. Verify the repository slug and internet connection.")}</div>`;
     } else if (res && res.ok && res.updateAvailable) {
       statusHtml = `
-        <div style="padding:12px;border-radius:6px;background:var(--accent-container);border:1px solid var(--accent);font-size:12px;">
+        <div class="upd-box is-accent">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <strong style="color:var(--on-accent-container);font-weight:600;">Update available: v${escHtml(res.latestVersion)}</strong>
             ${res.assetSize ? `<span class="tabular" style="color:var(--text-muted);">${fmtBytes(res.assetSize)}</span>` : ""}
           </div>
-          ${res.notes ? `<pre style="margin:8px 0;padding:8px;max-height:112px;overflow:auto;background:var(--surface-input);border:1px solid var(--border-subtle);border-radius:6px;font-size:12px;white-space:pre-wrap;font-family:var(--font-sans);color:var(--text-secondary);">${escHtml(res.notes.slice(0, 1200))}</pre>` : ""}
+          ${res.notes ? `<pre class="upd-notes">${escHtml(res.notes.slice(0, 1200))}</pre>` : ""}
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
             ${res.hasInstaller
-              ? `<button class="btn-primary" id="updDownloadBtn">${iconSvg("download", 14, "currentColor")} Download &amp; Verify</button>`
-              : `<button class="btn-primary" id="updOpenRelBtn">${iconSvg("external", 14, "currentColor")} Open Release</button>`
-            }
+              ? `<button class="btn-primary" id="updDownloadBtn">${iconSvg("download", 14, "currentColor")} Download and verify</button>`
+              : `<button class="btn-primary" id="updOpenRelBtn">${iconSvg("external", 14, "currentColor")} Open release page</button>`}
           </div>
         </div>
       `;
     } else if (res && res.ok && !res.updateAvailable) {
-      statusHtml = `
-        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--success);">
-          ${iconSvg("checkCircle", 16, "var(--success)")}
-          <span>You are up to date (v${escHtml(appState.version)}).</span>
-        </div>
-      `;
+      statusHtml = `<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--success);">${iconSvg("checkCircle", 16, "var(--success)")}<span>You are up to date (v${escHtml(appState.version)}).</span></div>`;
     }
 
-    card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--border-subtle);">
-        <div>
-          <h3 style="margin:0;font-size:16px;font-weight:600;">Settings</h3>
-          <div style="font-size:12px;color:var(--text-muted);" class="tabular">PrismPDF Studio v${escHtml(appState.version)}</div>
-        </div>
-        <button class="chrome-icon-btn" id="setCloseBtn" title="Close (Esc)" aria-label="Close settings">${iconSvg("x", 16, "currentColor")}</button>
-      </div>
-
-      <div class="settings-tabs" role="tablist">
-        <button type="button" class="tab-btn ${tab === "appearance" ? "active" : ""}" data-stab="appearance" role="tab" aria-selected="${tab === "appearance" ? "true" : "false"}">${iconSvg("palette", 14, "currentColor")} Appearance</button>
-        <button type="button" class="tab-btn ${tab === "general" ? "active" : ""}" data-stab="general" role="tab" aria-selected="${tab === "general" ? "true" : "false"}">${iconSvg("settings", 14, "currentColor")} Storage &amp; Updates</button>
-      </div>
-
-      <div id="settingsTabContent"></div>
-    `;
-
-    card.querySelector("#setCloseBtn").onclick = () => { activeUpdateModalRef = null; closeFn(); };
-    card.querySelectorAll("[data-stab]").forEach((b) => {
-      b.onclick = () => {
-        appState.activeSettingsTab = b.dataset.stab;
-        renderSettingsModalBody(card, closeFn);
-      };
-    });
-
-    const content = card.querySelector("#settingsTabContent");
-    if (tab === "appearance") {
-      window.PrismHub.renderAppearanceSection(content, () => renderSettingsModalBody(card, closeFn));
-      return;
-    }
-
-    content.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <section style="display:flex;flex-direction:column;gap:12px;">
-          <div class="insp-title">Accessibility &amp; Storage</div>
-          <label class="checkbox-row" style="font-size:13px;">
-            <input type="checkbox" id="setReducedMotionChk" ${s.reducedMotion ? "checked" : ""} /> Reduce motion and transitions
-          </label>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-            <div style="min-width:0;">
-              <div style="font-size:13px;font-weight:600;">Default output folder</div>
-              <div style="font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(s.outputDir || "Documents\\PrismPDF Output")}</div>
-            </div>
-            <button class="btn-secondary" id="setPickOutBtn">${iconSvg("folder", 14, "currentColor")} Change…</button>
-          </div>
-        </section>
-
-        <div style="height:1px;background:var(--border-subtle);"></div>
-
-        <section style="display:flex;flex-direction:column;gap:12px;">
-          <div class="insp-title">GitHub Releases updates</div>
-          <div class="field-group">
-            <label class="field-label" for="updRepoInput">GitHub repository (owner/repo or URL)</label>
-            <div style="display:flex;gap:8px;">
+    mountEl.innerHTML = `
+      <div class="settings-group">
+        <div class="setting-row col">
+          <div style="width:100%;">
+            <label class="field-label" for="updRepoInput">GitHub repository (owner/repo)</label>
+            <div style="display:flex;gap:8px;margin-top:6px;">
               <input type="text" id="updRepoInput" class="field-input mono" style="font-size:12px;" value="${escHtml(s.githubRepo || appState.defaultRepo || "")}" placeholder="owner/repo" />
-              <button class="btn-secondary" id="updCheckBtn" ${st.checking || st.downloading ? "disabled" : ""}>${iconSvg("refresh", 14, "currentColor")} Check</button>
+              <button class="btn-secondary" id="updCheckBtn" ${st.checking || st.downloading ? "disabled" : ""}>${iconSvg("refresh", 14, "currentColor")} Check for updates</button>
             </div>
           </div>
-          <div class="field-group">
+        </div>
+        <div class="setting-row col">
+          <div style="width:100%;">
             <label class="field-label" for="updTokenInput">Access token (optional, private repositories only)</label>
-            <input type="password" id="updTokenInput" class="field-input mono" style="font-size:12px;" value="${escHtml(s.githubToken || "")}" placeholder="ghp_…" />
+            <input type="password" id="updTokenInput" class="field-input mono" style="font-size:12px;margin-top:6px;" value="${escHtml(s.githubToken || "")}" placeholder="ghp_…" />
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:16px;">
-            <label class="checkbox-row" style="font-size:12px;"><input type="checkbox" id="updAutoChk" ${s.autoCheckUpdates !== false ? "checked" : ""} /> Check on startup</label>
-            <label class="checkbox-row" style="font-size:12px;"><input type="checkbox" id="updPreChk" ${s.includePrerelease ? "checked" : ""} /> Include pre-releases</label>
+        </div>
+        <div class="setting-row">
+          <div style="display:flex;flex-wrap:wrap;gap:18px;">
+            <label class="checkbox-row" style="font-size:13px;"><input type="checkbox" id="updAutoChk" ${s.autoCheckUpdates !== false ? "checked" : ""} /> Check automatically on startup</label>
+            <label class="checkbox-row" style="font-size:13px;"><input type="checkbox" id="updPreChk" ${s.includePrerelease ? "checked" : ""} /> Include pre-releases</label>
           </div>
-          <div id="updStatusArea">${statusHtml}</div>
-          <div style="font-size:12px;color:var(--text-muted);">
-            Push a tag such as <code class="mono">v1.3.1</code> to GitHub; the CI workflow builds and publishes the installer with SHA-256 verification for in-place updates.
-          </div>
-        </section>
+        </div>
+        ${statusHtml ? `<div class="setting-row col" id="updStatusArea" style="width:100%;">${statusHtml}</div>` : `<div id="updStatusArea"></div>`}
       </div>
     `;
 
-    content.querySelector("#setReducedMotionChk").onchange = async (e) => {
-      applyReducedMotion(e.target.checked);
-      await call("updateSettings", JSON.stringify({ reducedMotion: e.target.checked }));
-    };
-    content.querySelector("#setPickOutBtn").onclick = async () => {
-      const folder = await call("pickOutputFolder");
-      if (folder) {
-        appState.settings.outputDir = folder;
-        toast(`Output folder set to ${folder}`, "success");
-        renderSettingsModalBody(card, closeFn);
-      }
-    };
-
+    activeUpdateModalRef = { card: mountEl, close: () => {}, inline: true, rerender };
     const persistUpdaterFields = async () => {
       const updated = await call("updateSettings", JSON.stringify({
-        githubRepo: content.querySelector("#updRepoInput").value.trim(),
-        githubToken: content.querySelector("#updTokenInput").value.trim(),
-        autoCheckUpdates: content.querySelector("#updAutoChk").checked,
-        includePrerelease: content.querySelector("#updPreChk").checked,
+        githubRepo: mountEl.querySelector("#updRepoInput").value.trim(),
+        githubToken: mountEl.querySelector("#updTokenInput").value.trim(),
+        autoCheckUpdates: mountEl.querySelector("#updAutoChk").checked,
+        includePrerelease: mountEl.querySelector("#updPreChk").checked,
       }));
       if (updated && typeof updated === "object") appState.settings = { ...appState.settings, ...updated };
     };
-    content.querySelector("#updRepoInput").onchange = persistUpdaterFields;
-    content.querySelector("#updTokenInput").onchange = persistUpdaterFields;
-    content.querySelector("#updAutoChk").onchange = persistUpdaterFields;
-    content.querySelector("#updPreChk").onchange = persistUpdaterFields;
-    content.querySelector("#updCheckBtn").onclick = async () => {
+    mountEl.querySelector("#updRepoInput").onchange = persistUpdaterFields;
+    mountEl.querySelector("#updTokenInput").onchange = persistUpdaterFields;
+    mountEl.querySelector("#updAutoChk").onchange = persistUpdaterFields;
+    mountEl.querySelector("#updPreChk").onchange = persistUpdaterFields;
+    mountEl.querySelector("#updCheckBtn").onclick = async () => {
       await persistUpdaterFields();
       silentStartupCheck = false;
       appState.updateStatus.checking = true;
       appState.updateStatus.downloaded = null;
-      renderSettingsModalBody(card, closeFn);
+      renderUpdaterPanel(mountEl, rerender);
       call("checkForUpdates", appState.settings.githubRepo || "");
     };
-    const cancelBtn = content.querySelector("#updCancelBtn");
+    const cancelBtn = mountEl.querySelector("#updCancelBtn");
     if (cancelBtn) cancelBtn.onclick = () => call("cancelUpdateDownload");
-    const dlBtn = content.querySelector("#updDownloadBtn");
+    const dlBtn = mountEl.querySelector("#updDownloadBtn");
     if (dlBtn && res) {
       dlBtn.onclick = () => {
         appState.updateStatus.downloading = true;
         appState.updateStatus.progressPct = 0;
         appState.updateStatus.progressMsg = "Starting download…";
-        renderSettingsModalBody(card, closeFn);
+        renderUpdaterPanel(mountEl, rerender);
         call("downloadUpdate", JSON.stringify(res));
       };
     }
-    const openRelBtn = content.querySelector("#updOpenRelBtn");
+    const openRelBtn = mountEl.querySelector("#updOpenRelBtn");
     if (openRelBtn && res?.htmlUrl) openRelBtn.onclick = () => call("openUrl", res.htmlUrl);
-    const instBtn = content.querySelector("#updInstallNowBtn");
+    const instBtn = mountEl.querySelector("#updInstallNowBtn");
     if (instBtn && dl?.path) {
       instBtn.onclick = async () => {
         const out = await call("installUpdate", dl.path);
-        if (out && out.ok) {
-          toast("Installing update and restarting…", "success");
-          closeFn();
-        } else {
-          toast(out?.error || "Could not launch installer. Try running it manually from Updates.", "error");
-        }
+        if (out && out.ok) toast("Installing update and restarting…", "success");
+        else toast(out?.error || "Could not launch installer.", "error");
       };
     }
   }
@@ -672,6 +605,7 @@
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && e.key.toLowerCase() === "k") { e.preventDefault(); openCommandPalette(); }
       else if (ctrl && e.key.toLowerCase() === "o" && !e.shiftKey) { e.preventDefault(); openDirectPdf(); }
+      else if (ctrl && e.key.toLowerCase() === "n" && !e.shiftKey) { e.preventDefault(); createBlankAndOpen(); }
       else if (ctrl && e.key === "Tab") { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); }
       else if (ctrl && e.key.toLowerCase() === "w") {
         const cur = getActiveTab();
@@ -714,7 +648,7 @@
     onUpdateProgress((pct, msg) => {
       appState.updateStatus.progressPct = pct;
       appState.updateStatus.progressMsg = msg;
-      if (activeUpdateModalRef && !document.getElementById("appModal").classList.contains("hidden")) {
+      if (activeUpdateModalRef && activeUpdateModalRef.card && activeUpdateModalRef.card.isConnected) {
         const fill = activeUpdateModalRef.card.querySelector(".update-progress-fill");
         const mEl = activeUpdateModalRef.card.querySelector("#updProgMsg");
         const pEl = activeUpdateModalRef.card.querySelector("#updProgPct");
@@ -727,10 +661,10 @@
       appState.updateStatus.checking = false;
       appState.updateStatus.result = res;
       refreshUpdateBadge();
-      if (activeUpdateModalRef && !document.getElementById("appModal").classList.contains("hidden")) {
-        renderSettingsModalBody(activeUpdateModalRef.card, activeUpdateModalRef.close);
+      if (activeUpdateModalRef && activeUpdateModalRef.card && activeUpdateModalRef.card.isConnected) {
+        renderUpdaterPanel(activeUpdateModalRef.card, activeUpdateModalRef.rerender);
       } else if (res.ok && res.updateAvailable && silentStartupCheck) {
-        toast(`Update v${res.latestVersion} available — open Settings to install.`, "info", 5000);
+        toast(`Update v${res.latestVersion} available — open Settings → About to install.`, "info", 5000);
       }
       silentStartupCheck = false;
     });
@@ -742,8 +676,8 @@
       } else if (res && !res.cancelled) {
         toast(res.error || "Update download failed.", "error", 5000);
       }
-      if (activeUpdateModalRef && !document.getElementById("appModal").classList.contains("hidden")) {
-        renderSettingsModalBody(activeUpdateModalRef.card, activeUpdateModalRef.close);
+      if (activeUpdateModalRef && activeUpdateModalRef.card && activeUpdateModalRef.card.isConnected) {
+        renderUpdaterPanel(activeUpdateModalRef.card, activeUpdateModalRef.rerender);
       }
     });
 
@@ -809,6 +743,7 @@
     appState.capabilities = boot.capabilities || {};
 
     window.PrismHub.init({
+      getVersion: () => appState.version,
       getTools: () => appState.tools,
       getToolMap: () => appState.toolMap,
       getHubCategories: () => appState.hubCategories,
@@ -825,10 +760,16 @@
         appState.settings = { ...appState.settings, ...patch };
       },
       applyThemeMode,
+      applyDensity,
+      applyReducedMotion,
       applyAccentSelection,
+      renderUpdaterPanel,
+      navigateHub,
       onAppearanceReset: (updated) => {
         appState.settings = { ...appState.settings, ...updated };
-        applyThemeMode(appState.settings.themeMode || "system", true);
+        applyThemeMode(appState.settings.themeMode || "dark", true);
+        applyDensity(appState.settings.density || "comfortable");
+        applyReducedMotion(Boolean(appState.settings.reducedMotion));
         refreshHomeTab();
       },
       onDocumentRenamed: (oldPath, newPath, newName) => {
@@ -842,9 +783,9 @@
       },
       openDirectPdf,
       createBlankPdf: createBlankAndOpen,
-      openFileInfo: (info) => launchTool("pdf-editor", [info]),
+      openFileInfo: (info, forceNewTab = false) => launchTool("pdf-editor", [info], forceNewTab),
       launchTool,
-      openSettings: (tab) => openSettingsModal(tab || "appearance"),
+      openSettings: (cat) => navigateHub("settings", cat || "appearance"),
       printActive: () => {
         const t = getActiveTab();
         if (t && t.onPrint) t.onPrint();
@@ -852,9 +793,11 @@
       },
     });
 
-    applyThemeMode(appState.settings.themeMode || "system", false);
+    applyThemeMode(appState.settings.themeMode || "dark", false);
+    applyDensity(appState.settings.density || "comfortable");
     applyReducedMotion(Boolean(appState.settings.reducedMotion));
-    goHome();
+    const startView = ["home", "tools", "files"].includes(appState.settings.startupView) ? appState.settings.startupView : "home";
+    navigateHub(startView);
 
     const repo = (appState.settings.githubRepo || appState.defaultRepo || "").trim();
     if (repo && appState.settings.autoCheckUpdates !== false) {

@@ -287,8 +287,8 @@ class PrismMainWindow(QMainWindow):
 
         self.setWindowTitle(APP_NAME)
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
-        self.resize(1400, 890)
-        self.setMinimumSize(1024, 680)
+        self.resize(1440, 900)
+        self.setMinimumSize(800, 600)
         self.setContentsMargins(0, 0, 0, 0)
 
         icon_path = self._root / "assets" / "icons" / "prism_pdf.ico"
@@ -303,7 +303,7 @@ class PrismMainWindow(QMainWindow):
         dark = self._is_dark_theme()
         self._view = QWebEngineView(self)
         # Solid theme-matched surface gives razor-sharp subpixel font rendering in Chromium
-        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f9"))
+        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f8"))
         self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
 
         self._printer = HtmlPdfPrinter(self)
@@ -390,7 +390,7 @@ class PrismMainWindow(QMainWindow):
         return super().nativeEvent(eventType, message)
 
     def _apply_theme_dwm(self, dark: bool) -> None:
-        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f9"))
+        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f8"))
         apply_liquid_glass_dwm(int(self.winId()), dark=dark, backdrop_type=DWMSBT_MAINWINDOW)
 
     def _on_loaded(self, ok: bool) -> None:

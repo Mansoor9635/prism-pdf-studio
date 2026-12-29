@@ -506,11 +506,22 @@ class AppDataStore:
             from ..theme_engine import DEFAULT_ACCENT_HEX, DEFAULT_PRESET_ID
 
             defaults = {
-                "theme": "light",
-                "themeMode": "system",
+                "theme": "dark",
+                "themeMode": "dark",
                 "accentSource": "preset",
                 "presetAccentId": DEFAULT_PRESET_ID,
                 "customAccentHex": DEFAULT_ACCENT_HEX,
+                "density": "comfortable",
+                "sidebarCollapsed": False,
+                "toolsViewMode": "grid",
+                "filesViewMode": "list",
+                "startupView": "home",
+                "defaultBlankSize": "A4",
+                "defaultZoom": "fit-width",
+                "defaultPageMode": "continuous",
+                "defaultLeftPanel": True,
+                "recentLimit": 6,
+                "pinnedRecentPaths": [],
                 "pinnedQuickToolIds": list(DEFAULT_QUICK_TOOL_IDS),
                 "favoriteToolIds": [],
                 "recentSearches": [],
@@ -542,11 +553,44 @@ class AppDataStore:
     def reset_appearance(self) -> dict[str, Any]:
         from ..theme_engine import DEFAULT_ACCENT_HEX, DEFAULT_PRESET_ID
         return self.update_settings({
-            "themeMode": "system",
+            "themeMode": "dark",
             "accentSource": "preset",
             "presetAccentId": DEFAULT_PRESET_ID,
             "customAccentHex": DEFAULT_ACCENT_HEX,
+            "density": "comfortable",
+            "sidebarCollapsed": False,
+            "reducedMotion": False,
         })
+
+    def toggle_pin_recent(self, path: str) -> list[str]:
+        with self._lock:
+            norm = os.path.normcase(os.path.normpath(str(path or "")))
+            s = self.get_settings()
+            pins = [x for x in (s.get("pinnedRecentPaths") or []) if isinstance(x, str)]
+            match = [x for x in pins if os.path.normcase(os.path.normpath(x)) == norm]
+            if match:
+                pins = [x for x in pins if os.path.normcase(os.path.normpath(x)) != norm]
+            else:
+                pins.insert(0, str(path))
+            pins = pins[:20]
+            self.update_settings({"pinnedRecentPaths": pins})
+            return pins
+
+    def remove_history_entry(self, timestamp: float, primary_output: str) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self.get_history()
+            kept = [
+                h for h in items
+                if not (abs(float(h.get("timestamp") or 0) - float(timestamp)) < 0.01 and str(h.get("primaryOutput") or "") == str(primary_output))
+            ]
+            self._write_json(self._history_file, kept)
+            return kept
+
+    def clear_recents(self) -> list[dict[str, Any]]:
+        with self._lock:
+            self._write_json(self._recents_file, [])
+            self.update_settings({"pinnedRecentPaths": []})
+            return []
 
     def get_recents(self) -> list[dict[str, Any]]:
         with self._lock:

@@ -31,10 +31,12 @@ window.PrismEditor = (() => {
     const updateTab = tabCtx.updateTab || (() => {});
     const isActiveTab = tabCtx.isActiveTab || (() => true);
 
+    const chromeSettings = window.PrismChrome?.getSettings?.() || {};
     const state = {
       fileInfo,
-      zoom: 1.15,
-      viewMode: "scroll", // scroll | single
+      zoom: chromeSettings.defaultZoom === "100" ? 1.0 : 1.15,
+      viewMode: chromeSettings.defaultPageMode === "single" ? "single" : "scroll", // scroll | single
+      readingMode: false,
       activeTool: mode === "pdf-forms" ? "form_text" : mode === "sign-pdf" ? "sign" : "text",
       subStyle: {
         fontId: "helv",
@@ -114,6 +116,11 @@ window.PrismEditor = (() => {
     function markDirty() {
       state.dirty = true;
       updateTab({ dirty: true });
+      const badge = container.querySelector("#sbSaveState");
+      if (badge) {
+        badge.textContent = "Unsaved";
+        badge.classList.add("is-unsaved");
+      }
     }
 
     function clearFloatingUI(commitActive = true) {
@@ -306,6 +313,7 @@ window.PrismEditor = (() => {
           <div class="toolbar-pinned-right">
             <button class="ed-tool-btn icon-only" id="edUndoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">${iconSvg("undo", 16, "currentColor")}</button>
             <button class="ed-tool-btn icon-only" id="edRedoBtn" title="Redo (Ctrl+Y)" aria-label="Redo">${iconSvg("redo", 16, "currentColor")}</button>
+            <button class="ed-tool-btn icon-only" id="edReadingModeBtn" title="Distraction-free reading mode (Esc to exit)" aria-label="Toggle reading mode">${iconSvg("focusMode", 16, "currentColor")}</button>
             <div class="tb-group">
               <button class="ed-tool-btn icon-only" id="edMoreBtn" title="More actions" aria-label="More actions">${iconSvg("more", 18, "currentColor")}</button>
               <div class="tb-popover align-right hidden" id="popMore" role="menu" style="min-width:224px;">
@@ -355,6 +363,7 @@ window.PrismEditor = (() => {
             <button class="mini-btn" id="sbNextPage" title="Next page" aria-label="Next page" style="height:20px;min-width:20px;">${iconSvg("chevronRight", 12, "currentColor")}</button>
             <span class="sb-sep ed-hide-sm"></span>
             <span id="sbPageDims" class="mono ed-hide-sm" style="color:var(--text-muted);"></span>
+            <span id="sbSaveState" class="sb-save-pill">Saved</span>
             <span id="sbStatusNote" style="color:var(--text-muted);"></span>
           </div>
 
@@ -2243,7 +2252,15 @@ window.PrismEditor = (() => {
 
       if (ctrl && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }
       if (ctrl && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redo(); return; }
-      if (e.key === "Escape") { closeToolbarPopovers(); clearFloatingUI(true); state.selectedUid = null; renderInspector(); return; }
+      if (e.key === "Escape") {
+        if (state.readingMode) {
+          state.readingMode = false;
+          container.querySelector(".editor-shell")?.classList.remove("reading-mode");
+          container.querySelector("#edReadingModeBtn")?.classList.remove("active");
+          return;
+        }
+        closeToolbarPopovers(); clearFloatingUI(true); state.selectedUid = null; renderInspector(); return;
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && state.selectedUid) { e.preventDefault(); deleteSelectedObject(); return; }
       if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && state.selectedUid) {
         const selObj = state.objects.find((o) => o.uid === state.selectedUid) || state.newFields.find((f) => f.uid === state.selectedUid) || state.whiteouts.find((w) => w.uid === state.selectedUid);
@@ -2258,12 +2275,31 @@ window.PrismEditor = (() => {
     }
     window.addEventListener("keydown", onEditorKeydown);
 
+    const focusBtn = container.querySelector("#edReadingModeBtn");
+    if (focusBtn) {
+      focusBtn.onclick = () => {
+        state.readingMode = !state.readingMode;
+        container.querySelector(".editor-shell")?.classList.toggle("reading-mode", state.readingMode);
+        focusBtn.classList.toggle("active", state.readingMode);
+        if (state.readingMode) toast("Reading mode enabled. Press Esc to exit.");
+      };
+    }
+
     /* Boot */
+    if (chromeSettings.defaultLeftPanel === false) {
+      state.leftOpen = false;
+      leftRailEl.classList.add("collapsed");
+    }
     setActiveTool(state.activeTool, true);
     updateStatusbarDims();
     renderLeftRail();
     buildCanvasSlots();
     renderInspector();
+    if (chromeSettings.defaultZoom === "fit-width") {
+      setTimeout(() => container.querySelector("#sbFitWidth")?.click(), 80);
+    } else if (chromeSettings.defaultZoom === "fit-page") {
+      setTimeout(() => container.querySelector("#sbFitPage")?.click(), 80);
+    }
   }
 
   return { renderStudio };

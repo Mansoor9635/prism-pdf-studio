@@ -164,16 +164,25 @@ window.PrismRunner = (() => {
 
       container.innerHTML = `
         <div class="tool-shell">
+          <div class="tool-breadcrumb">
+            <button type="button" class="bc-link" id="wsBcHome">Home</button>
+            <span class="bc-sep">›</span>
+            <button type="button" class="bc-link" id="wsBcTools">All tools</button>
+            <span class="bc-sep">›</span>
+            <span class="bc-current">${escHtml(tool.name)}</span>
+          </div>
           <div class="tool-header">
             <div class="tool-header-left">
-              <button class="btn-secondary" id="wsBack">${iconSvg("arrowLeft", 16, "currentColor")} Close</button>
-              <div class="tool-tile-icon" style="width:32px;height:32px;color:var(--accent);">${iconSvg(tool.icon, 18, "currentColor")}</div>
+              <div class="tool-tile-icon" style="width:36px;height:36px;">${iconSvg(tool.icon, 18, "currentColor")}</div>
               <div>
                 <h1>${escHtml(tool.name)}</h1>
                 <p>${escHtml(tool.subtitle)}</p>
               </div>
             </div>
-            <button class="btn-secondary" id="wsChangeFile">Change files</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn-secondary" id="wsChangeFile">Change files</button>
+              <button class="btn-ghost" id="wsBack">${iconSvg("x", 14, "currentColor")} Close</button>
+            </div>
           </div>
 
           <div class="workspace-grid">
@@ -183,11 +192,14 @@ window.PrismRunner = (() => {
         </div>
       `;
 
-      container.querySelector("#wsBack").onclick = () => {
+      const closeWs = () => {
         activeDropHandler = null;
         releaseFiles(state.filesInfo);
         context.goHome();
       };
+      container.querySelector("#wsBack").onclick = closeWs;
+      container.querySelector("#wsBcHome").onclick = () => { closeWs(); window.PrismHub?.renderHub(document.querySelector(".tab-pane"), "home"); };
+      container.querySelector("#wsBcTools").onclick = () => { closeWs(); window.PrismHub?.renderHub(document.querySelector(".tab-pane"), "tools"); };
       container.querySelector("#wsChangeFile").onclick = () => {
         releaseFiles(state.filesInfo);
         state.filesInfo = [];
@@ -243,14 +255,20 @@ window.PrismRunner = (() => {
             ${state.filesInfo.map((f, idx) => `
               <div class="file-row">
                 <div class="file-row-meta">
-                  <div class="file-row-name">${escHtml(f.name)}</div>
+                  <div class="file-row-name" title="${escHtml(f.path)}">${escHtml(f.name)}</div>
                   <div class="file-row-sub">
                     ${f.pageCount} page(s) · ${fmtBytes(f.sizeBytes)}
                     ${f.annotationsCount ? ` · ${f.annotationsCount} annotations` : ""}
                     ${f.encrypted ? " · Encrypted" : ""}
                   </div>
                 </div>
-                ${state.filesInfo.length > 1 ? `<button class="mini-btn" data-rm="${idx}" title="Remove" aria-label="Remove ${escHtml(f.name)}">${iconSvg("x", 12, "currentColor")}</button>` : ""}
+                ${state.filesInfo.length > 1 ? `
+                  <div style="display:flex;gap:4px;flex-shrink:0;">
+                    <button class="mini-btn" data-mvup="${idx}" title="Move up" aria-label="Move ${escHtml(f.name)} up" ${idx === 0 ? "disabled" : ""}>${iconSvg("arrowUp", 12, "currentColor")}</button>
+                    <button class="mini-btn" data-mvdn="${idx}" title="Move down" aria-label="Move ${escHtml(f.name)} down" ${idx === state.filesInfo.length - 1 ? "disabled" : ""}>${iconSvg("arrowDown", 12, "currentColor")}</button>
+                    <button class="mini-btn" data-rm="${idx}" title="Remove file" aria-label="Remove ${escHtml(f.name)}">${iconSvg("x", 12, "currentColor")}</button>
+                  </div>
+                ` : ""}
               </div>
             `).join("")}
           </div>
@@ -263,6 +281,28 @@ window.PrismRunner = (() => {
             drawQueue();
           };
         }
+        stage.querySelectorAll("[data-mvup]").forEach((b) => {
+          b.onclick = () => {
+            const i = Number(b.dataset.mvup);
+            if (i > 0) {
+              const tmp = state.filesInfo[i - 1];
+              state.filesInfo[i - 1] = state.filesInfo[i];
+              state.filesInfo[i] = tmp;
+              drawQueue();
+            }
+          };
+        });
+        stage.querySelectorAll("[data-mvdn]").forEach((b) => {
+          b.onclick = () => {
+            const i = Number(b.dataset.mvdn);
+            if (i < state.filesInfo.length - 1) {
+              const tmp = state.filesInfo[i + 1];
+              state.filesInfo[i + 1] = state.filesInfo[i];
+              state.filesInfo[i] = tmp;
+              drawQueue();
+            }
+          };
+        });
         stage.querySelectorAll("[data-rm]").forEach((b) => {
           b.onclick = () => {
             const [removed] = state.filesInfo.splice(Number(b.dataset.rm), 1);
@@ -273,7 +313,69 @@ window.PrismRunner = (() => {
       }
 
       sidebar.innerHTML = `<div class="insp-title">${escHtml(tool.name)} options</div>`;
-      schema.fields.forEach((f) => {
+
+      // Specialized progressive-disclosure presets for Compress PDF (no fabricated estimates!)
+      if (tool.id === "compress-pdf") {
+        const totalBytes = state.filesInfo.reduce((sum, f) => sum + (Number(f.sizeBytes) || 0), 0);
+        const presets = [
+          { id: "high", label: "High quality", desc: "Best for printing & fine detail (180+ ppi)", quality: "best", ppi: 200 },
+          { id: "balanced", label: "Balanced", desc: "Good screen clarity & smaller size (144 ppi)", quality: "good", ppi: 144 },
+          { id: "smaller", label: "Smaller file", desc: "Smallest size for email & web (100 ppi)", quality: "medium", ppi: 100 },
+        ];
+        let activePreset = "balanced";
+        opts.quality = "good";
+        opts.ppi = 144;
+        const pWrap = document.createElement("div");
+        pWrap.className = "compress-presets";
+        pWrap.innerHTML = `
+          <div class="field-label">Original size: <strong class="tabular">${escHtml(fmtBytes(totalBytes))}</strong></div>
+          <div class="compress-preset-list">
+            ${presets.map((p) => `
+              <button type="button" class="compress-preset-card ${p.id === activePreset ? "active" : ""}" data-cp="${p.id}">
+                <div class="cp-preset-title">${escHtml(p.label)}</div>
+                <div class="cp-preset-desc">${escHtml(p.desc)}</div>
+              </button>
+            `).join("")}
+          </div>
+          <details class="adv-details"><summary>Advanced settings</summary><div id="advFieldsMount" class="adv-fields-inner"></div></details>
+        `;
+        sidebar.appendChild(pWrap);
+        const advMount = pWrap.querySelector("#advFieldsMount");
+        pWrap.querySelectorAll("[data-cp]").forEach((btn) => {
+          btn.onclick = () => {
+            const p = presets.find((x) => x.id === btn.dataset.cp);
+            if (!p) return;
+            activePreset = p.id;
+            opts.quality = p.quality;
+            opts.ppi = p.ppi;
+            pWrap.querySelectorAll("[data-cp]").forEach((x) => x.classList.toggle("active", x.dataset.cp === activePreset));
+          };
+        });
+        schema.fields.forEach((f) => {
+          const grp = document.createElement("div");
+          grp.className = "field-group";
+          if (f.type === "checkbox") {
+            grp.innerHTML = `<label class="checkbox-row"><input type="checkbox" ${opts[f.key] ? "checked" : ""} /> ${escHtml(f.label)}</label>`;
+            grp.querySelector("input").onchange = (e) => { opts[f.key] = e.target.checked; };
+          } else if (f.type === "select") {
+            grp.innerHTML = `<label class="field-label">${escHtml(f.label)}</label><select class="field-input">${f.options.map((o) => `<option value="${escHtml(o.value)}" ${opts[f.key] === o.value ? "selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select>`;
+            grp.querySelector("select").onchange = (e) => {
+              const matched = f.options.find((o) => String(o.value) === e.target.value);
+              opts[f.key] = matched ? matched.value : e.target.value;
+            };
+          } else if (f.type === "radio") {
+            grp.innerHTML = `<label class="field-label">${escHtml(f.label)}</label><div class="radio-pills">${f.options.map((o) => `<button type="button" class="pill-toggle ${opts[f.key] === o.value ? "active" : ""}" data-val="${escHtml(o.value)}">${escHtml(o.label)}</button>`).join("")}</div>`;
+            grp.querySelectorAll(".pill-toggle").forEach((btn) => {
+              btn.onclick = () => {
+                opts[f.key] = f.options.find((o) => String(o.value) === btn.dataset.val)?.value;
+                grp.querySelectorAll(".pill-toggle").forEach((x) => x.classList.remove("active"));
+                btn.classList.add("active");
+              };
+            });
+          }
+          advMount.appendChild(grp);
+        });
+      } else schema.fields.forEach((f) => {
         const grp = document.createElement("div");
         grp.className = "field-group";
 
@@ -382,9 +484,31 @@ window.PrismRunner = (() => {
         updateTab({ dirty: false });
         renderResults(res);
       } catch (err) {
-        toast(err.message || "Operation failed. Check the input file and try again.", "error", 5000);
-        state.step = "workspace";
-        render();
+        const msg = String(err?.message || "Something went wrong while processing this file.");
+        state.step = "error";
+        container.innerHTML = `
+          <div class="tool-shell">
+            <div class="error-state-card" role="alert">
+              <div class="error-state-icon">${iconSvg("error", 22, "var(--error)")}</div>
+              <div style="flex:1;min-width:0;">
+                <h2 style="margin:0 0 4px;font-size:16px;font-weight:600;">Couldn't finish ${escHtml(tool.name)}</h2>
+                <p style="margin:0;font-size:13px;color:var(--text-secondary);">Your original input files were preserved. Check that the file isn't password-locked or open in another program, then try again.</p>
+                <details class="adv-details" style="margin-top:10px;">
+                  <summary>Technical details</summary>
+                  <pre class="err-tech-pre">${escHtml(msg)}</pre>
+                </details>
+                <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+                  <button type="button" class="btn-primary" id="errRetryBtn">Back to options</button>
+                  <button type="button" class="btn-secondary" id="errCopyBtn">${iconSvg("copy", 14, "currentColor")} Copy details</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        container.querySelector("#errRetryBtn").onclick = () => { state.step = "workspace"; render(); };
+        container.querySelector("#errCopyBtn").onclick = async () => {
+          try { await navigator.clipboard.writeText(msg); toast("Error details copied.", "success"); } catch (_) {}
+        };
       }
     }
 
@@ -407,7 +531,7 @@ window.PrismRunner = (() => {
               <div>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${iconSvg("checkCircle", 20, "var(--success)")}
-                  <h2 style="margin:0;font-size:16px;font-weight:600;">Saved successfully</h2>
+                  <h2 style="margin:0;font-size:16px;font-weight:600;">Your file is ready</h2>
                 </div>
                 <p style="margin:4px 0 0;color:var(--text-secondary);font-size:12px;" class="tabular">
                   Generated ${outputs.length} file(s) locally
