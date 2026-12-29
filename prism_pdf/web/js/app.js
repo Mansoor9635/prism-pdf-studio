@@ -18,17 +18,44 @@
     escHtml,
   } = window.PrismClient;
   const { iconSvg } = window.PrismCatalogUI;
+  const TE = window.PrismThemeEngine;
 
   const appState = {
-    version: "1.1.0",
+    version: "1.3.0",
     defaultRepo: "",
     categories: [],
+    hubCategories: [],
+    defaultQuickToolIds: [
+      "pdf-editor",
+      "sign-pdf",
+      "merge-pdf",
+      "split-pdf",
+      "compress-pdf",
+      "pdf-to-word",
+      "delete-pdf-pages",
+    ],
+    windowsAccentHex: "",
     tools: [],
     toolMap: {},
+    recents: [],
     history: [],
     settings: {
-      theme: "light",
+      theme: "dark",
       themeMode: "system", // system | light | dark | high-contrast
+      accentSource: "preset", // preset | custom | system
+      presetAccentId: "prism_blue",
+      customAccentHex: "#509CF8",
+      pinnedQuickToolIds: [
+        "pdf-editor",
+        "sign-pdf",
+        "merge-pdf",
+        "split-pdf",
+        "compress-pdf",
+        "pdf-to-word",
+        "delete-pdf-pages",
+      ],
+      favoriteToolIds: [],
+      recentSearches: [],
       reducedMotion: false,
       githubRepo: "",
       githubToken: "",
@@ -36,8 +63,7 @@
       includePrerelease: false,
     },
     capabilities: {},
-    activeCategory: "popular",
-    searchQuery: "",
+    activeSettingsTab: "appearance",
     tabs: [], // [{ id, type: 'home'|'tool', toolId, title, filePath, dirty, el, cleanup, onSave, onPrint }]
     activeTabId: "tab_home",
     updateStatus: {
@@ -80,16 +106,49 @@
     return darkMql.matches ? "dark" : "light";
   }
 
+  function applyCurrentAccent(effective) {
+    const seed = TE.resolveSeedHex(appState.settings, appState.windowsAccentHex);
+    TE.applyPaletteToDocument(seed, effective || appState.settings.theme || "dark");
+  }
+
   function applyThemeMode(mode, persist = true) {
     const valid = ["system", "light", "dark", "high-contrast"].includes(mode) ? mode : "system";
     appState.settings.themeMode = valid;
     const effective = resolveEffectiveTheme(valid);
     appState.settings.theme = effective;
     document.documentElement.setAttribute("data-theme", effective);
+    applyCurrentAccent(effective);
     if (persist) {
       call("updateSettings", JSON.stringify({ themeMode: valid, theme: effective }));
       call("setTheme", effective);
     }
+  }
+
+  async function applyAccentSelection(patch) {
+    Object.assign(appState.settings, patch);
+    applyCurrentAccent(appState.settings.theme);
+    refreshHomeTab();
+    const updated = await call("updateSettings", JSON.stringify(patch));
+    if (updated && typeof updated === "object") {
+      appState.settings = { ...appState.settings, ...updated };
+    }
+    applyCurrentAccent(appState.settings.theme);
+  }
+
+  function refreshHomeTab() {
+    const home = appState.tabs.find((t) => t.id === "tab_home");
+    if (home && home.el) renderDashboard(home.el);
+  }
+
+  async function recordRecentDoc(info, actionLabel = "Opened") {
+    if (!info || !info.path) return;
+    try {
+      const updated = await call("recordRecent", JSON.stringify(info), actionLabel);
+      if (Array.isArray(updated)) {
+        appState.recents = updated;
+        refreshHomeTab();
+      }
+    } catch (_) {}
   }
 
   function applyReducedMotion(enabled) {
@@ -299,12 +358,27 @@
       getHistory: () => appState.history,
       setHistory: (h) => {
         appState.history = h;
-        const home = appState.tabs.find((t) => t.id === "tab_home");
-        if (home) renderDashboard(home.el);
+        refreshHomeTab();
       },
+      setRecents: (r) => {
+        if (Array.isArray(r)) {
+          appState.recents = r;
+          refreshHomeTab();
+        }
+      },
+      recordRecent: recordRecentDoc,
       updateTab: (patch) => updateTabMeta(tabId, patch),
       isActiveTab: () => appState.activeTabId === tabId,
     });
+    if (firstFile && firstFile.path) {
+      recordRecentDoc(firstFile, tool.name || "Opened");
+    }
+  }
+
+  async function createBlankAndOpen() {
+    const info = await call("createBlankDocument", "A4");
+    await recordRecentDoc(info, "Created");
+    launchTool("pdf-editor", [info]);
   }
 
   async function openDirectPdf() {
@@ -320,218 +394,19 @@
   }
 
   /* ======================================================================
-     Quiet Fluent Home Screen (Open, Drag-and-Drop, Recent Files, 43 Tools)
+     Action-First Hub (delegates Home, Tools, Files, History to PrismHub)
      ====================================================================== */
   function renderDashboard(el) {
-    const cat = appState.activeCategory;
-    const quickTabs = [
-      { id: "popular", label: "Common" },
-      { id: "all", label: `All (${appState.tools.length})` },
-      { id: "edit_sign", label: "Edit & Sign" },
-      { id: "merge", label: "Merge" },
-      { id: "split", label: "Split" },
-    ];
-    const allCats = [
-      { id: "popular", label: "Common" },
-      { id: "all", label: `All tools (${appState.tools.length})` },
-      ...appState.categories.filter((c) => c.id !== "popular"),
-    ];
-
-    el.innerHTML = `
-      <div class="home-container">
-        <section class="home-top">
-          <div class="home-primary-card">
-            <h1 class="home-title">PrismPDF Studio</h1>
-            <p class="home-sub">Open a PDF to view, annotate, edit text in place, sign, or organize pages locally.</p>
-            <div class="home-actions">
-              <button class="btn-primary" id="heroOpenBtn">${iconSvg("folder", 16, "currentColor")} Open file</button>
-              <button class="btn-secondary" id="heroBlankBtn">${iconSvg("blankPage", 16, "currentColor")} Blank PDF</button>
-              <button class="btn-secondary" id="heroMergeBtn">${iconSvg("merge", 16, "currentColor")} Merge</button>
-            </div>
-            <div class="home-hints">
-              <span><kbd>Ctrl+O</kbd> Open</span>
-              <span><kbd>Ctrl+K</kbd> Tools</span>
-              <span><kbd>Ctrl+S</kbd> Save</span>
-              <span><kbd>Ctrl+P</kbd> Print</span>
-              <span><kbd>Ctrl+Tab</kbd> Tabs</span>
-            </div>
-          </div>
-
-          <button class="home-drop-zone" id="heroDropSlot" type="button" aria-label="Drop PDF, image, Word, or HTML file to open">
-            ${iconSvg("upload", 24, "var(--accent)")}
-            <div class="home-drop-title">Drop files here</div>
-            <div class="home-drop-sub">PDF, images, Word, or HTML · offline only</div>
-          </button>
-        </section>
-
-        ${appState.history.length ? `
-          <section class="recent-panel" aria-label="Recent files">
-            <div class="panel-header-row">
-              <span>Recent files</span>
-              <button class="btn-ghost" id="dashClearHist" style="height:24px;">Clear</button>
-            </div>
-            <div>
-              ${appState.history.slice(0, 6).map((h) => `
-                <button class="ledger-row" data-recent="${escHtml(h.primaryOutput)}">
-                  <div class="ledger-row-name">
-                    ${iconSvg("file", 16, "var(--text-muted)")}
-                    <span>${escHtml(h.primaryName)}</span>
-                  </div>
-                  <span class="ledger-row-tool">${escHtml(h.toolName)}</span>
-                </button>
-              `).join("")}
-            </div>
-          </section>
-        ` : ""}
-
-        <section aria-label="PDF tools">
-          <div class="shelf-bar">
-            <div class="shelf-tabs" role="tablist" aria-label="Tool categories">
-              ${quickTabs.map((c) => `
-                <button class="tab-btn ${cat === c.id && !appState.searchQuery.trim() ? "active" : ""}" data-cat="${c.id}" role="tab" aria-selected="${cat === c.id ? "true" : "false"}">${escHtml(c.label)}</button>
-              `).join("")}
-            </div>
-            <div class="shelf-controls">
-              <select id="dashCatSelect" class="field-input shelf-select" aria-label="All tool categories">
-                ${allCats.map((c) => `<option value="${c.id}" ${cat === c.id ? "selected" : ""}>${escHtml(c.label)}</option>`).join("")}
-              </select>
-              <input type="search" id="dashSearch" class="field-input shelf-search" placeholder="Filter tools…" value="${escHtml(appState.searchQuery)}" aria-label="Filter PDF tools" />
-            </div>
-          </div>
-          <div id="dashToolsContainer" style="margin-top:12px;"></div>
-        </section>
-      </div>
-    `;
-
-    el.querySelector("#heroOpenBtn").onclick = openDirectPdf;
-    el.querySelector("#heroDropSlot").onclick = openDirectPdf;
-    el.querySelector("#heroBlankBtn").onclick = async () => {
-      const info = await call("createBlankDocument", "A4");
-      launchTool("pdf-editor", [info]);
-    };
-    el.querySelector("#heroMergeBtn").onclick = () => launchTool("merge-pdf");
-
-    const clearBtn = el.querySelector("#dashClearHist");
-    if (clearBtn) {
-      clearBtn.onclick = async () => {
-        appState.history = await call("clearHistory");
-        renderDashboard(el);
-      };
-    }
-
-    el.querySelectorAll("[data-recent]").forEach((b) => {
-      b.onclick = async () => {
-        const ins = await call("inspectFiles", JSON.stringify([b.dataset.recent]));
-        if (ins.length && !ins[0].error) {
-          if (ins[0].kind === "pdf") launchTool("pdf-editor", [ins[0]]);
-          else call("openInExplorer", b.dataset.recent);
-        } else {
-          toast("File not found at that location. It may have been moved or deleted.", "error", 4500);
-        }
-      };
-    });
-
-    const syncCatUI = () => {
-      const hasQ = Boolean(appState.searchQuery.trim());
-      el.querySelectorAll("[data-cat]").forEach((x) => {
-        const act = !hasQ && x.dataset.cat === appState.activeCategory;
-        x.classList.toggle("active", act);
-        x.setAttribute("aria-selected", act ? "true" : "false");
-      });
-      const sel = el.querySelector("#dashCatSelect");
-      if (sel) sel.value = appState.activeCategory;
-    };
-
-    el.querySelectorAll("[data-cat]").forEach((b) => {
-      b.onclick = () => {
-        appState.activeCategory = b.dataset.cat;
-        appState.searchQuery = "";
-        const sInp = el.querySelector("#dashSearch");
-        if (sInp) sInp.value = "";
-        syncCatUI();
-        renderFilteredToolsGrid(el);
-      };
-    });
-
-    el.querySelector("#dashCatSelect").onchange = (e) => {
-      appState.activeCategory = e.target.value;
-      appState.searchQuery = "";
-      const sInp = el.querySelector("#dashSearch");
-      if (sInp) sInp.value = "";
-      syncCatUI();
-      renderFilteredToolsGrid(el);
-    };
-
-    el.querySelector("#dashSearch").oninput = (e) => {
-      appState.searchQuery = e.target.value;
-      syncCatUI();
-      renderFilteredToolsGrid(el);
-    };
-
-    renderFilteredToolsGrid(el);
-  }
-
-  function renderFilteredToolsGrid(el) {
-    const gridWrap = el.querySelector("#dashToolsContainer");
-    if (!gridWrap) return;
-    const q = appState.searchQuery.trim().toLowerCase();
-    const cat = appState.activeCategory;
-    const filtered = appState.tools.filter((t) => {
-      const matchQuery = !q || t.name.toLowerCase().includes(q) || t.subtitle.toLowerCase().includes(q) || t.id.includes(q);
-      if (!matchQuery) return false;
-      if (q || cat === "all") return true;
-      if (cat === "popular") return Boolean(t.popular);
-      return t.category === cat;
-    });
-
-    gridWrap.innerHTML = "";
-    if (!filtered.length) {
-      gridWrap.innerHTML = `<div style="padding:32px;text-align:center;color:var(--text-muted);font-size:14px;">No tools match "${escHtml(appState.searchQuery)}". Clear the filter to see all ${appState.tools.length} tools.</div>`;
-      return;
-    }
-
-    if (cat === "all" && !q) {
-      appState.categories.filter((c) => c.id !== "popular").forEach((c) => {
-        const items = filtered.filter((t) => t.category === c.id);
-        if (!items.length) return;
-        const h = document.createElement("div");
-        h.className = "shelf-section-title";
-        h.textContent = c.label;
-        gridWrap.appendChild(h);
-        gridWrap.appendChild(buildToolsGrid(items));
-      });
-    } else {
-      gridWrap.appendChild(buildToolsGrid(filtered));
-    }
-  }
-
-  function buildToolsGrid(tools) {
-    const grid = document.createElement("div");
-    grid.className = "tools-grid";
-    tools.forEach((t) => {
-      const tile = document.createElement("button");
-      tile.className = "tool-tile";
-      tile.type = "button";
-      tile.innerHTML = `
-        <div class="tool-tile-icon">${iconSvg(t.icon, 18, "currentColor")}</div>
-        <div class="tool-tile-body">
-          <div class="tool-tile-head">
-            <h3>${escHtml(t.name)}</h3>
-            ${t.batch ? `<span class="tool-batch-mark">Batch</span>` : ""}
-          </div>
-          <p>${escHtml(t.subtitle)}</p>
-        </div>
-      `;
-      tile.onclick = () => launchTool(t.id);
-      grid.appendChild(tile);
-    });
-    return grid;
+    if (window.PrismHub) window.PrismHub.renderHub(el);
   }
 
   /* ======================================================================
-     Settings, Theme (System/Light/Dark/High Contrast) & GitHub Updater
+     Settings, Appearance (Custom Theme Engine) & GitHub Releases Updater
      ====================================================================== */
-  function openSettingsModal() {
+  function openSettingsModal(initialTab) {
+    if (initialTab === "appearance" || initialTab === "general") {
+      appState.activeSettingsTab = initialTab;
+    }
     showModal(`<div id="settingsModalBody"></div>`, (card, closeFn) => {
       activeUpdateModalRef = { card, close: closeFn };
       renderSettingsModalBody(card, closeFn);
@@ -551,6 +426,7 @@
     const st = appState.updateStatus;
     const res = st.result;
     const dl = st.downloaded;
+    const tab = appState.activeSettingsTab || "appearance";
 
     let statusHtml = "";
     if (st.checking) {
@@ -566,7 +442,7 @@
       `;
     } else if (dl && dl.ok) {
       statusHtml = `
-        <div style="padding:12px;border-radius:4px;background:var(--success-soft);border:1px solid var(--success);font-size:12px;">
+        <div style="padding:12px;border-radius:6px;background:var(--success-soft);border:1px solid var(--success);font-size:12px;">
           <div style="font-weight:600;color:var(--success);display:flex;align-items:center;gap:8px;">
             ${iconSvg("checkCircle", 16, "var(--success)")} Ready to install in place (${dl.verified ? "SHA-256 verified" : "Downloaded"})
           </div>
@@ -580,18 +456,18 @@
       `;
     } else if (res && !res.ok) {
       statusHtml = `
-        <div style="padding:8px 12px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary);">
+        <div style="padding:8px 12px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary);">
           ${escHtml(res.error || "Update check failed. Verify the repository slug and internet connection.")}
         </div>
       `;
     } else if (res && res.ok && res.updateAvailable) {
       statusHtml = `
-        <div style="padding:12px;border-radius:4px;background:var(--surface-active);border:1px solid var(--accent);font-size:12px;">
+        <div style="padding:12px;border-radius:6px;background:var(--accent-container);border:1px solid var(--accent);font-size:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <strong style="color:var(--accent);font-weight:600;">Update available: v${escHtml(res.latestVersion)}</strong>
+            <strong style="color:var(--on-accent-container);font-weight:600;">Update available: v${escHtml(res.latestVersion)}</strong>
             ${res.assetSize ? `<span class="tabular" style="color:var(--text-muted);">${fmtBytes(res.assetSize)}</span>` : ""}
           </div>
-          ${res.notes ? `<pre style="margin:8px 0;padding:8px;max-height:112px;overflow:auto;background:var(--surface-input);border:1px solid var(--border-subtle);border-radius:4px;font-size:12px;white-space:pre-wrap;font-family:var(--font-sans);color:var(--text-secondary);">${escHtml(res.notes.slice(0, 1200))}</pre>` : ""}
+          ${res.notes ? `<pre style="margin:8px 0;padding:8px;max-height:112px;overflow:auto;background:var(--surface-input);border:1px solid var(--border-subtle);border-radius:6px;font-size:12px;white-space:pre-wrap;font-family:var(--font-sans);color:var(--text-secondary);">${escHtml(res.notes.slice(0, 1200))}</pre>` : ""}
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
             ${res.hasInstaller
               ? `<button class="btn-primary" id="updDownloadBtn">${iconSvg("download", 14, "currentColor")} Download &amp; Verify</button>`
@@ -610,28 +486,46 @@
     }
 
     card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border-subtle);">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--border-subtle);">
         <div>
-          <h3 style="margin:0;font-size:16px;font-weight:600;">Settings &amp; Updates</h3>
+          <h3 style="margin:0;font-size:16px;font-weight:600;">Settings</h3>
           <div style="font-size:12px;color:var(--text-muted);" class="tabular">PrismPDF Studio v${escHtml(appState.version)}</div>
         </div>
         <button class="chrome-icon-btn" id="setCloseBtn" title="Close (Esc)" aria-label="Close settings">${iconSvg("x", 16, "currentColor")}</button>
       </div>
 
+      <div class="settings-tabs" role="tablist">
+        <button type="button" class="tab-btn ${tab === "appearance" ? "active" : ""}" data-stab="appearance" role="tab" aria-selected="${tab === "appearance" ? "true" : "false"}">${iconSvg("palette", 14, "currentColor")} Appearance</button>
+        <button type="button" class="tab-btn ${tab === "general" ? "active" : ""}" data-stab="general" role="tab" aria-selected="${tab === "general" ? "true" : "false"}">${iconSvg("settings", 14, "currentColor")} Storage &amp; Updates</button>
+      </div>
+
+      <div id="settingsTabContent"></div>
+    `;
+
+    card.querySelector("#setCloseBtn").onclick = () => { activeUpdateModalRef = null; closeFn(); };
+    card.querySelectorAll("[data-stab]").forEach((b) => {
+      b.onclick = () => {
+        appState.activeSettingsTab = b.dataset.stab;
+        renderSettingsModalBody(card, closeFn);
+      };
+    });
+
+    const content = card.querySelector("#settingsTabContent");
+    if (tab === "appearance") {
+      window.PrismHub.renderAppearanceSection(content, () => renderSettingsModalBody(card, closeFn));
+      return;
+    }
+
+    content.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:16px;">
         <section style="display:flex;flex-direction:column;gap:12px;">
-          <div class="insp-title">Appearance &amp; Accessibility</div>
-          <div style="display:flex;flex-wrap:wrap;gap:4px;" role="group" aria-label="Theme mode">
-            ${[["system", "System"], ["light", "Light"], ["dark", "Dark"], ["high-contrast", "High contrast"]].map(([val, lbl]) => `
-              <button type="button" class="pill-toggle ${(s.themeMode || "system") === val ? "active" : ""}" data-thememode="${val}">${lbl}</button>
-            `).join("")}
-          </div>
-          <label class="checkbox-row" style="font-size:12px;">
+          <div class="insp-title">Accessibility &amp; Storage</div>
+          <label class="checkbox-row" style="font-size:13px;">
             <input type="checkbox" id="setReducedMotionChk" ${s.reducedMotion ? "checked" : ""} /> Reduce motion and transitions
           </label>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div style="min-width:0;">
-              <div style="font-size:14px;">Default output folder</div>
+              <div style="font-size:13px;font-weight:600;">Default output folder</div>
               <div style="font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(s.outputDir || "Documents\\PrismPDF Output")}</div>
             </div>
             <button class="btn-secondary" id="setPickOutBtn">${iconSvg("folder", 14, "currentColor")} Change…</button>
@@ -659,24 +553,17 @@
           </div>
           <div id="updStatusArea">${statusHtml}</div>
           <div style="font-size:12px;color:var(--text-muted);">
-            Push a tag such as <code class="mono">v1.2.0</code> to GitHub; the CI workflow builds and publishes the installer with SHA-256 verification for in-place updates.
+            Push a tag such as <code class="mono">v1.3.1</code> to GitHub; the CI workflow builds and publishes the installer with SHA-256 verification for in-place updates.
           </div>
         </section>
       </div>
     `;
 
-    card.querySelector("#setCloseBtn").onclick = () => { activeUpdateModalRef = null; closeFn(); };
-    card.querySelectorAll("[data-thememode]").forEach((b) => {
-      b.onclick = () => {
-        applyThemeMode(b.dataset.thememode);
-        renderSettingsModalBody(card, closeFn);
-      };
-    });
-    card.querySelector("#setReducedMotionChk").onchange = async (e) => {
+    content.querySelector("#setReducedMotionChk").onchange = async (e) => {
       applyReducedMotion(e.target.checked);
       await call("updateSettings", JSON.stringify({ reducedMotion: e.target.checked }));
     };
-    card.querySelector("#setPickOutBtn").onclick = async () => {
+    content.querySelector("#setPickOutBtn").onclick = async () => {
       const folder = await call("pickOutputFolder");
       if (folder) {
         appState.settings.outputDir = folder;
@@ -687,18 +574,18 @@
 
     const persistUpdaterFields = async () => {
       const updated = await call("updateSettings", JSON.stringify({
-        githubRepo: card.querySelector("#updRepoInput").value.trim(),
-        githubToken: card.querySelector("#updTokenInput").value.trim(),
-        autoCheckUpdates: card.querySelector("#updAutoChk").checked,
-        includePrerelease: card.querySelector("#updPreChk").checked,
+        githubRepo: content.querySelector("#updRepoInput").value.trim(),
+        githubToken: content.querySelector("#updTokenInput").value.trim(),
+        autoCheckUpdates: content.querySelector("#updAutoChk").checked,
+        includePrerelease: content.querySelector("#updPreChk").checked,
       }));
-      if (updated && typeof updated === "object") appState.settings = updated;
+      if (updated && typeof updated === "object") appState.settings = { ...appState.settings, ...updated };
     };
-    card.querySelector("#updRepoInput").onchange = persistUpdaterFields;
-    card.querySelector("#updTokenInput").onchange = persistUpdaterFields;
-    card.querySelector("#updAutoChk").onchange = persistUpdaterFields;
-    card.querySelector("#updPreChk").onchange = persistUpdaterFields;
-    card.querySelector("#updCheckBtn").onclick = async () => {
+    content.querySelector("#updRepoInput").onchange = persistUpdaterFields;
+    content.querySelector("#updTokenInput").onchange = persistUpdaterFields;
+    content.querySelector("#updAutoChk").onchange = persistUpdaterFields;
+    content.querySelector("#updPreChk").onchange = persistUpdaterFields;
+    content.querySelector("#updCheckBtn").onclick = async () => {
       await persistUpdaterFields();
       silentStartupCheck = false;
       appState.updateStatus.checking = true;
@@ -706,9 +593,9 @@
       renderSettingsModalBody(card, closeFn);
       call("checkForUpdates", appState.settings.githubRepo || "");
     };
-    const cancelBtn = card.querySelector("#updCancelBtn");
+    const cancelBtn = content.querySelector("#updCancelBtn");
     if (cancelBtn) cancelBtn.onclick = () => call("cancelUpdateDownload");
-    const dlBtn = card.querySelector("#updDownloadBtn");
+    const dlBtn = content.querySelector("#updDownloadBtn");
     if (dlBtn && res) {
       dlBtn.onclick = () => {
         appState.updateStatus.downloading = true;
@@ -718,9 +605,9 @@
         call("downloadUpdate", JSON.stringify(res));
       };
     }
-    const openRelBtn = card.querySelector("#updOpenRelBtn");
+    const openRelBtn = content.querySelector("#updOpenRelBtn");
     if (openRelBtn && res?.htmlUrl) openRelBtn.onclick = () => call("openUrl", res.htmlUrl);
-    const instBtn = card.querySelector("#updInstallNowBtn");
+    const instBtn = content.querySelector("#updInstallNowBtn");
     if (instBtn && dl?.path) {
       instBtn.onclick = async () => {
         const out = await call("installUpdate", dl.path);
@@ -735,63 +622,10 @@
   }
 
   /* ======================================================================
-     Command Palette (Ctrl+K)
+     Universal Search (Ctrl+K — Tools + Synonyms + Documents + Recent Searches)
      ====================================================================== */
   function openCommandPalette() {
-    const modal = document.getElementById("commandPaletteModal");
-    const inp = document.getElementById("cpInput");
-    const resEl = document.getElementById("cpResults");
-    modal.classList.remove("hidden");
-    inp.value = "";
-    let selIdx = 0;
-
-    const extraCommands = [
-      { id: "__open", name: "Open PDF file…", subtitle: "Ctrl+O", category: "Command", icon: "folder", run: openDirectPdf },
-      { id: "__blank", name: "New blank PDF", subtitle: "Start an empty A4 page", category: "Command", icon: "blankPage", run: async () => launchTool("pdf-editor", [await call("createBlankDocument", "A4")]) },
-      { id: "__print", name: "Print active document…", subtitle: "Ctrl+P", category: "Command", icon: "print", run: () => { const t = getActiveTab(); if (t && t.onPrint) t.onPrint(); else toast("Open a PDF tab first to print."); } },
-      { id: "__settings", name: "Settings, theme & updates…", subtitle: "System / Light / Dark / High contrast", category: "Command", icon: "settings", run: openSettingsModal },
-    ];
-
-    function draw() {
-      const q = inp.value.trim().toLowerCase();
-      const allItems = [...extraCommands, ...appState.tools];
-      const matches = allItems.filter((t) =>
-        !q || t.name.toLowerCase().includes(q) || t.subtitle.toLowerCase().includes(q) || t.id.includes(q)
-      ).slice(0, 14);
-      selIdx = Math.max(0, Math.min(selIdx, matches.length - 1));
-      resEl.innerHTML = matches.map((t, idx) => `
-        <button class="cp-item ${idx === selIdx ? "active" : ""}" data-cpidx="${idx}" role="option" aria-selected="${idx === selIdx ? "true" : "false"}">
-          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-            <span style="color:var(--accent);display:grid;place-items:center;">${iconSvg(t.icon, 16, "currentColor")}</span>
-            <div style="min-width:0;">
-              <div style="font-weight:600;font-size:14px;">${escHtml(t.name)}</div>
-              <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(t.subtitle)}</div>
-            </div>
-          </div>
-          <span class="cp-item-cat">${escHtml(t.category)}</span>
-        </button>
-      `).join("");
-      resEl.querySelectorAll("[data-cpidx]").forEach((b) => {
-        b.onclick = () => {
-          const item = matches[Number(b.dataset.cpidx)];
-          modal.classList.add("hidden");
-          if (item.run) item.run();
-          else launchTool(item.id);
-        };
-      });
-    }
-
-    inp.oninput = () => { selIdx = 0; draw(); };
-    inp.onkeydown = (e) => {
-      const items = resEl.querySelectorAll(".cp-item");
-      if (e.key === "ArrowDown") { e.preventDefault(); selIdx = Math.min(items.length - 1, selIdx + 1); draw(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); selIdx = Math.max(0, selIdx - 1); draw(); }
-      else if (e.key === "Enter" && items[selIdx]) { e.preventDefault(); items[selIdx].click(); }
-      else if (e.key === "Escape") { modal.classList.add("hidden"); }
-    };
-
-    draw();
-    setTimeout(() => inp.focus(), 16);
+    if (window.PrismHub) window.PrismHub.openUniversalSearch();
   }
 
   function setupGlobalChrome() {
@@ -958,14 +792,65 @@
   async function init() {
     setupGlobalChrome();
     const boot = await call("getBootstrapData");
-    appState.version = boot.version || "1.1.0";
+    appState.version = boot.version || "1.3.0";
     appState.defaultRepo = boot.defaultRepo || "";
     appState.categories = boot.categories || [];
+    appState.hubCategories = boot.hubCategories || [];
+    appState.defaultQuickToolIds = boot.defaultQuickToolIds || appState.defaultQuickToolIds;
+    appState.windowsAccentHex = boot.windowsAccentHex || "";
+    if (Array.isArray(boot.accentPresets) && boot.accentPresets.length) {
+      TE.setPresets(boot.accentPresets);
+    }
     appState.tools = boot.tools || [];
     appState.toolMap = Object.fromEntries(appState.tools.map((t) => [t.id, t]));
+    appState.recents = boot.recents || [];
     appState.history = boot.history || [];
     appState.settings = { ...appState.settings, ...(boot.settings || {}) };
     appState.capabilities = boot.capabilities || {};
+
+    window.PrismHub.init({
+      getTools: () => appState.tools,
+      getToolMap: () => appState.toolMap,
+      getHubCategories: () => appState.hubCategories,
+      getDefaultQuickToolIds: () => appState.defaultQuickToolIds,
+      getSettings: () => appState.settings,
+      getEffectiveTheme: () => appState.settings.theme || resolveEffectiveTheme(appState.settings.themeMode),
+      getWindowsAccentHex: () => appState.windowsAccentHex,
+      setWindowsAccentHex: (hex) => { appState.windowsAccentHex = hex; },
+      getRecents: () => appState.recents,
+      setRecents: (r) => { appState.recents = r || []; },
+      getHistory: () => appState.history,
+      setHistory: (h) => { appState.history = h || []; },
+      updateSettingsLocal: (patch) => {
+        appState.settings = { ...appState.settings, ...patch };
+      },
+      applyThemeMode,
+      applyAccentSelection,
+      onAppearanceReset: (updated) => {
+        appState.settings = { ...appState.settings, ...updated };
+        applyThemeMode(appState.settings.themeMode || "system", true);
+        refreshHomeTab();
+      },
+      onDocumentRenamed: (oldPath, newPath, newName) => {
+        appState.tabs.forEach((t) => {
+          if (t.filePath === oldPath) {
+            t.filePath = newPath;
+            t.title = newName;
+          }
+        });
+        renderTabStrip();
+      },
+      openDirectPdf,
+      createBlankPdf: createBlankAndOpen,
+      openFileInfo: (info) => launchTool("pdf-editor", [info]),
+      launchTool,
+      openSettings: (tab) => openSettingsModal(tab || "appearance"),
+      printActive: () => {
+        const t = getActiveTab();
+        if (t && t.onPrint) t.onPrint();
+        else toast("Open a PDF tab first to print.");
+      },
+    });
 
     applyThemeMode(appState.settings.themeMode || "system", false);
     applyReducedMotion(Boolean(appState.settings.reducedMotion));

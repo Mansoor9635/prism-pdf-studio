@@ -300,10 +300,10 @@ class PrismMainWindow(QMainWindow):
         self._scheme_handler = PrismSchemeHandler(web_dir, self._cache, profile)
         profile.installUrlSchemeHandler(b"prism", self._scheme_handler)
 
-        dark = self._store.get_settings().get("theme", "light") == "dark"
+        dark = self._is_dark_theme()
         self._view = QWebEngineView(self)
         # Solid theme-matched surface gives razor-sharp subpixel font rendering in Chromium
-        self._view.page().setBackgroundColor(QColor("#14171b" if dark else "#e5e7eb"))
+        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f9"))
         self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
 
         self._printer = HtmlPdfPrinter(self)
@@ -325,10 +325,13 @@ class PrismMainWindow(QMainWindow):
         self.setCentralWidget(self._view)
         self._view.load(QUrl("prism://app/index.html"))
 
+    def _is_dark_theme(self) -> bool:
+        s = self._store.get_settings()
+        return s.get("theme", "light") in {"dark", "high-contrast"}
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        dark = self._store.get_settings().get("theme", "light") == "dark"
-        self._apply_theme_dwm(dark)
+        self._apply_theme_dwm(self._is_dark_theme())
         if self._view.focusProxy():
             self._view.focusProxy().installEventFilter(self._drop_filter)
 
@@ -387,7 +390,7 @@ class PrismMainWindow(QMainWindow):
         return super().nativeEvent(eventType, message)
 
     def _apply_theme_dwm(self, dark: bool) -> None:
-        self._view.page().setBackgroundColor(QColor("#14171b" if dark else "#e5e7eb"))
+        self._view.page().setBackgroundColor(QColor("#101216" if dark else "#f4f6f9"))
         apply_liquid_glass_dwm(int(self.winId()), dark=dark, backdrop_type=DWMSBT_MAINWINDOW)
 
     def _on_loaded(self, ok: bool) -> None:

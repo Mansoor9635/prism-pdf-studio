@@ -40,7 +40,8 @@ def apply_liquid_glass_dwm(hwnd: int, dark: bool = False, backdrop_type: int = D
         dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ctypes.byref(backdrop_val), ctypes.sizeof(backdrop_val))
 
         # Crisp hairline frame border color (Windows COLORREF = 0x00BBGGRR)
-        border_color = ctypes.c_uint(0x00413730 if dark else 0x00DED7D3)
+        # Matches #303641 (dark) and #DCE2EB (light)
+        border_color = ctypes.c_uint(0x00413630 if dark else 0x00EBE2DC)
         dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ctypes.byref(border_color), ctypes.sizeof(border_color))
 
         margins = MARGINS(0, 0, 0, 0)

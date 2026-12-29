@@ -550,3 +550,145 @@ TOOLS: list[dict[str, Any]] = [
 
 TOOL_BY_ID: dict[str, dict[str, Any]] = {t["id"]: t for t in TOOLS}
 assert len(TOOLS) == 43, f"Expected 43 tools, got {len(TOOLS)}"
+
+# --- Action-first Hub Categories, Quick Tools & Synonym Search (matching Android v1.3.0) ---
+HUB_CATEGORIES: list[dict[str, str]] = [
+    {"id": "all", "label": "All", "icon": "grid"},
+    {"id": "favorites", "label": "Pinned", "icon": "star"},
+    {"id": "edit_sign", "label": "Edit & Sign", "icon": "pen"},
+    {"id": "organize", "label": "Organize", "icon": "layers"},
+    {"id": "convert", "label": "Convert", "icon": "export"},
+    {"id": "optimize", "label": "Optimize", "icon": "zap"},
+    {"id": "protect", "label": "Protect", "icon": "shield"},
+    {"id": "create", "label": "Create", "icon": "blankPage"},
+    {"id": "other", "label": "Utilities", "icon": "sliders"},
+]
+
+DEFAULT_QUICK_TOOL_IDS: list[str] = [
+    "pdf-editor",
+    "sign-pdf",
+    "merge-pdf",
+    "split-pdf",
+    "compress-pdf",
+    "pdf-to-word",
+    "delete-pdf-pages",
+]
+
+QUICK_LABEL_OVERRIDES: dict[str, str] = {
+    "pdf-editor": "Edit PDF",
+    "sign-pdf": "Sign PDF",
+    "merge-pdf": "Merge",
+    "split-pdf": "Split PDF",
+    "compress-pdf": "Compress",
+    "pdf-to-word": "Convert",
+    "delete-pdf-pages": "Delete pages",
+}
+
+TOOL_SYNONYMS: dict[str, list[str]] = {
+    "pdf-editor": ["edit text", "modify pdf", "write on pdf", "type", "annotate", "highlight", "draw", "inline edit"],
+    "sign-pdf": ["add signature", "signature", "sign", "fill form", "initials", "autograph", "date", "checkmark"],
+    "pdf-forms": ["make form", "fillable", "acroform", "input field", "create form", "survey"],
+    "delete-pdf-pages": ["remove pages", "drop pages", "erase pages", "delete", "cut page"],
+    "merge-pdf": ["combine pdfs", "combine", "join", "append", "unite", "put together", "bind"],
+    "alternate-mix-pdf": ["interleave", "duplex", "front back", "shuffle pages", "mix"],
+    "organize-pdf": ["reorder", "rearrange", "move pages", "sort pages", "duplicate"],
+    "split-pdf": ["divide", "separate", "break apart", "cut pdf", "split pages"],
+    "extract-pdf-pages": ["export pages", "pull pages", "save pages", "copy pages"],
+    "split-pdf-by-outline": ["split chapters", "bookmarks", "toc", "outline"],
+    "split-pdf-down-the-middle": ["half", "two page scan", "book split", "a3 to a4", "middle"],
+    "split-pdf-by-size": ["file size limit", "smaller chunks", "under mb"],
+    "split-pdf-by-text": ["regex", "invoice number", "keyword split"],
+    "compress-pdf": ["reduce size", "shrink", "smaller file", "optimize", "email size", "downsample", "mb to kb"],
+    "deskew-pdf": ["straighten", "fix crooked", "tilt", "align scan"],
+    "ocr-pdf": ["scan text", "searchable", "recognize text", "read image", "extract scanned"],
+    "encrypt-pdf": ["lock document", "lock pdf", "password", "secure", "protect", "aes", "encrypt"],
+    "unlock-pdf": ["remove password", "decrypt", "unprotect", "open lock"],
+    "watermark-pdf": ["stamp", "confidential", "draft", "brand", "overlay"],
+    "flatten-pdf": ["read only", "bake", "lock form", "finalize", "permanent"],
+    "pdf-to-word": ["convert to word", "docx", "doc", "editable word", "convert"],
+    "pdf-to-excel": ["xlsx", "csv", "spreadsheet", "table extract", "convert"],
+    "pdf-to-ppt": ["pptx", "powerpoint", "slides", "presentation", "convert"],
+    "pdf-to-jpg": ["pdf to image", "png", "webp", "export picture", "photo", "convert"],
+    "extract-text-from-pdf": ["txt", "plain text", "copy all text", "convert"],
+    "html-to-pdf": ["make pdf", "web to pdf", "webpage", "markup", "create pdf"],
+    "jpg-to-pdf": ["pictures to pdf", "images to pdf", "photos to pdf", "png to pdf", "make pdf", "create pdf"],
+    "word-to-pdf": ["docx to pdf", "doc to pdf", "txt to pdf", "make pdf", "create pdf"],
+    "bates-numbering-pdf": ["legal numbering", "exhibit", "bates stamp"],
+    "pdf-bookmarks": ["table of contents", "outline", "chapters", "toc"],
+    "crop-pdf": ["trim margins", "cut borders", "resize frame"],
+    "edit-pdf-metadata": ["author", "title", "properties", "keywords", "info"],
+    "extract-images-from-pdf": ["save pictures", "pull images", "embedded photos"],
+    "flip-pdf": ["mirror", "horizontal flip", "vertical flip"],
+    "grayscale-pdf": ["black and white", "monochrome", "bw", "save ink"],
+    "header-footer-pdf": ["running header", "footer", "date stamp", "margin text"],
+    "n-up-pdf": ["multiple pages per sheet", "handout", "2-up", "4-up", "impose"],
+    "page-numbers-pdf": ["numbering", "roman numerals", "add numbers"],
+    "rename-pdf": ["batch rename", "auto name", "title name"],
+    "repair-pdf": ["fix corrupted", "broken pdf", "recover", "damaged"],
+    "resize-pdf": ["a4", "letter", "a3", "scale page", "margins", "paper size"],
+    "rotate-pdf-pages": ["turn page", "90 degrees", "landscape", "portrait", "orientation"],
+    "delete-pdf-annotations": ["clean markup", "strip comments", "remove highlights", "erase notes"],
+}
+
+_HUB_CAT_LABEL = {c["id"]: c["label"].lower() for c in HUB_CATEGORIES}
+
+
+def hub_category_for(tool_id: str) -> str:
+    if tool_id in {"pdf-editor", "sign-pdf", "delete-pdf-annotations"}:
+        return "edit_sign"
+    if tool_id in {
+        "delete-pdf-pages", "merge-pdf", "alternate-mix-pdf", "organize-pdf",
+        "split-pdf", "extract-pdf-pages", "split-pdf-by-outline", "split-pdf-down-the-middle",
+        "split-pdf-by-size", "split-pdf-by-text", "rotate-pdf-pages", "crop-pdf", "flip-pdf",
+        "n-up-pdf", "resize-pdf",
+    }:
+        return "organize"
+    if tool_id in {
+        "pdf-to-word", "pdf-to-excel", "pdf-to-ppt", "pdf-to-jpg", "extract-text-from-pdf",
+        "html-to-pdf", "jpg-to-pdf", "word-to-pdf",
+    }:
+        return "convert"
+    if tool_id in {"compress-pdf", "deskew-pdf", "ocr-pdf", "grayscale-pdf", "repair-pdf"}:
+        return "optimize"
+    if tool_id in {"encrypt-pdf", "unlock-pdf", "watermark-pdf", "flatten-pdf"}:
+        return "protect"
+    if tool_id in {"pdf-forms", "pdf-bookmarks"}:
+        return "create"
+    return "other"
+
+
+def quick_label(tool: dict[str, Any]) -> str:
+    return QUICK_LABEL_OVERRIDES.get(tool["id"], tool["name"])
+
+
+def search_tools(query: str) -> list[dict[str, Any]]:
+    trimmed = (query or "").strip().lower()
+    if not trimmed:
+        return list(TOOLS)
+    tokens = [tok for tok in trimmed.split() if tok]
+    scored: list[tuple[int, str, dict[str, Any]]] = []
+    for tool in TOOLS:
+        name = tool["name"].lower()
+        sub = tool["subtitle"].lower()
+        syns = TOOL_SYNONYMS.get(tool["id"], [])
+        hub_lbl = _HUB_CAT_LABEL.get(hub_category_for(tool["id"]), "")
+        haystack = f"{name} {tool['id']} {sub} {hub_lbl} {' '.join(syns)}"
+        if not all(tok in haystack for tok in tokens):
+            continue
+        if name == trimmed:
+            score = 100
+        elif name.startswith(trimmed):
+            score = 85
+        elif any(s == trimmed for s in syns):
+            score = 80
+        elif any(trimmed in s for s in syns):
+            score = 70
+        elif trimmed in name:
+            score = 65
+        elif trimmed in sub:
+            score = 40
+        else:
+            score = 25
+        scored.append((score, name, tool))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [item[2] for item in scored]

@@ -16,8 +16,17 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 
 from . import APP_VERSION, DEFAULT_GITHUB_REPO
-from .catalog import CATEGORIES, TOOLS
-from .engine.common import AppDataStore, DocumentCache, create_blank_pdf, inspect_pdf, unique_path
+from .catalog import (
+    CATEGORIES,
+    DEFAULT_QUICK_TOOL_IDS,
+    HUB_CATEGORIES,
+    QUICK_LABEL_OVERRIDES,
+    TOOL_SYNONYMS,
+    TOOLS,
+    hub_category_for,
+)
+from .engine.common import AppDataStore, DocumentCache, create_blank_pdf, inspect_pdf, safe_filename, unique_path
+from .theme_engine import ACCENT_PRESETS, get_windows_accent_color
 
 
 class PrismBridge(QObject):
@@ -65,22 +74,138 @@ class PrismBridge(QObject):
     @Slot(result=str)
     def getBootstrapData(self) -> str:
         settings = self._store.get_settings()
+        enriched_tools = [
+            {
+                **t,
+                "hubCategory": hub_category_for(t["id"]),
+                "quickLabel": QUICK_LABEL_OVERRIDES.get(t["id"], t["name"]),
+                "synonyms": TOOL_SYNONYMS.get(t["id"], []),
+            }
+            for t in TOOLS
+        ]
         return json.dumps({
             "version": APP_VERSION,
             "defaultRepo": DEFAULT_GITHUB_REPO,
             "categories": CATEGORIES,
-            "tools": TOOLS,
+            "hubCategories": HUB_CATEGORIES,
+            "defaultQuickToolIds": DEFAULT_QUICK_TOOL_IDS,
+            "accentPresets": ACCENT_PRESETS,
+            "windowsAccentHex": get_windows_accent_color(),
+            "tools": enriched_tools,
             "settings": settings,
+            "recents": self._store.get_recents(),
             "history": self._store.get_history(),
             "signatures": self._store.get_signatures(),
             "capabilities": self._get_capabilities(),
         })
+
+    @Slot(result=str)
+    def getSystemAccentColor(self) -> str:
+        return get_windows_accent_color() or ""
 
     @Slot(str)
     def setTheme(self, theme: str) -> None:
         norm = "dark" if theme in {"dark", "obsidian", "high-contrast"} else "light"
         self._store.update_settings({"theme": theme if theme in {"light", "dark", "high-contrast"} else norm})
         self._theme_applier(norm == "dark")
+
+    @Slot(result=str)
+    def resetAppearance(self) -> str:
+        return json.dumps(self._store.reset_appearance())
+
+    @Slot(str, str, result=str)
+    def recordRecent(self, info_json: str, action_label: str = "Opened") -> str:
+        info = json.loads(info_json or "{}")
+        return json.dumps(self._store.record_recent(info, action_label=action_label))
+
+    @Slot(str, result=str)
+    def removeRecent(self, path: str) -> str:
+        return json.dumps(self._store.remove_recent(path))
+
+    @Slot(str, str, result=str)
+    def renameDocumentFile(self, path: str, new_name: str) -> str:
+        try:
+            src = Path(path)
+            if not src.exists():
+                return json.dumps({"ok": False, "error": "File not found at that location."})
+            cleaned = safe_filename((new_name or "").strip(), src.stem)
+            if src.suffix and not cleaned.lower().endswith(src.suffix.lower()):
+                cleaned += src.suffix
+            dst = src.with_name(cleaned)
+            if dst.resolve() == src.resolve():
+                return json.dumps({"ok": True, "path": str(src), "name": src.name, "recents": self._store.get_recents(), "history": self._store.get_history()})
+            if dst.exists():
+                return json.dumps({"ok": False, "error": f"A file named \"{cleaned}\" already exists in that folder."})
+            self._cache.release_doc(str(src))
+            src.rename(dst)
+            self._cache.register_path(str(dst))
+            recents = self._store.rename_recent_path(str(src), str(dst), dst.name)
+            return json.dumps({"ok": True, "path": str(dst), "name": dst.name, "recents": recents, "history": self._store.get_history()})
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": f"Could not rename file: {exc}"})
+
+    @Slot(result=str)
+    def getAccessibleFiles(self) -> str:
+        """Return deduplicated accessible local documents from recents, history, and Outputs/."""
+        seen: set[str] = set()
+        docs: list[dict[str, Any]] = []
+
+        def add_doc(raw_path: str, name: str = "", page_count: int = 0, last_ts: float = 0.0, source: str = "") -> None:
+            if not raw_path:
+                return
+            p = Path(raw_path)
+            if not p.is_file():
+                return
+            norm = os.path.normcase(os.path.normpath(str(p)))
+            if norm in seen:
+                return
+            seen.add(norm)
+            try:
+                st = p.stat()
+                size_b = st.st_size
+                mtime = st.st_mtime
+            except OSError:
+                return
+            docs.append({
+                "path": str(p),
+                "name": name or p.name,
+                "kind": p.suffix.lstrip(".").lower() or "pdf",
+                "pageCount": int(page_count or 0),
+                "sizeBytes": int(size_b),
+                "lastOpenedAt": float(last_ts or mtime),
+                "source": source,
+            })
+
+        for r in self._store.get_recents():
+            add_doc(r.get("path", ""), r.get("name", ""), r.get("pageCount", 0), r.get("lastOpenedAt", 0.0), r.get("lastAction", "Recent"))
+        for h in self._store.get_history():
+            add_doc(h.get("primaryOutput", ""), h.get("primaryName", ""), 0, h.get("timestamp", 0.0), h.get("toolName", "Output"))
+        try:
+            out_dir = self._store.get_output_dir()
+            if out_dir.exists():
+                for child in sorted(out_dir.iterdir(), key=lambda c: c.stat().st_mtime, reverse=True)[:50]:
+                    if child.is_file() and child.suffix.lower() in {".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".txt", ".csv"}:
+                        add_doc(str(child), child.name, 0, child.stat().st_mtime, "Output")
+        except OSError:
+            pass
+        return json.dumps(docs)
+
+    @Slot(str, result=str)
+    def recordRecentSearch(self, query: str) -> str:
+        return json.dumps(self._store.record_recent_search(query))
+
+    @Slot(result=str)
+    def clearRecentSearches(self) -> str:
+        return json.dumps(self._store.clear_recent_searches())
+
+    @Slot(str, result=str)
+    def toggleFavoriteTool(self, tool_id: str) -> str:
+        return json.dumps(self._store.toggle_favorite_tool(tool_id))
+
+    @Slot(str, result=str)
+    def setPinnedQuickTools(self, ids_json: str) -> str:
+        ids = json.loads(ids_json or "[]")
+        return json.dumps(self._store.set_pinned_quick_tools(ids))
 
     @Slot(str, result=str)
     def updateSettings(self, patch_json: str) -> str:
@@ -630,12 +755,18 @@ class PrismBridge(QObject):
                         "primaryOutput": primary_out,
                         "primaryName": Path(primary_out).name if primary_out else "",
                     })
+                    if primary_out and Path(primary_out).exists():
+                        self._store.record_recent(
+                            preview_info or {"path": primary_out, "name": Path(primary_out).name},
+                            action_label=payload.get("toolName", tool_id),
+                        )
 
                 self.jobCompleted.emit(job_id, json.dumps({
                     "ok": True,
                     "result": res,
                     "previewInfo": preview_info,
                     "history": self._store.get_history(),
+                    "recents": self._store.get_recents(),
                 }))
             except Exception as exc:
                 self.jobCompleted.emit(job_id, json.dumps({"ok": False, "error": str(exc)}))

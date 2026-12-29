@@ -482,6 +482,7 @@ class AppDataStore:
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         self._history_file = self.base_dir / "history.json"
+        self._recents_file = self.base_dir / "recents.json"
         self._sigs_file = self.base_dir / "signatures.json"
         self._settings_file = self.base_dir / "settings.json"
         self._lock = threading.RLock()
@@ -495,13 +496,24 @@ class AppDataStore:
         return default
 
     def _write_json(self, path: Path, data: Any) -> None:
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
 
     def get_settings(self) -> dict[str, Any]:
         with self._lock:
+            from ..catalog import DEFAULT_QUICK_TOOL_IDS
+            from ..theme_engine import DEFAULT_ACCENT_HEX, DEFAULT_PRESET_ID
+
             defaults = {
                 "theme": "light",
                 "themeMode": "system",
+                "accentSource": "preset",
+                "presetAccentId": DEFAULT_PRESET_ID,
+                "customAccentHex": DEFAULT_ACCENT_HEX,
+                "pinnedQuickToolIds": list(DEFAULT_QUICK_TOOL_IDS),
+                "favoriteToolIds": [],
+                "recentSearches": [],
                 "outputDir": str(self.outputs_dir),
                 "backdrop": "mica",
                 "reducedMotion": False,
@@ -526,6 +538,128 @@ class AppDataStore:
             cur.update(patch)
             self._write_json(self._settings_file, cur)
             return cur
+
+    def reset_appearance(self) -> dict[str, Any]:
+        from ..theme_engine import DEFAULT_ACCENT_HEX, DEFAULT_PRESET_ID
+        return self.update_settings({
+            "themeMode": "system",
+            "accentSource": "preset",
+            "presetAccentId": DEFAULT_PRESET_ID,
+            "customAccentHex": DEFAULT_ACCENT_HEX,
+        })
+
+    def get_recents(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read_json(self._recents_file, [])
+            return items if isinstance(items, list) else []
+
+    def record_recent(self, info: dict[str, Any], action_label: str = "Opened") -> list[dict[str, Any]]:
+        with self._lock:
+            raw_path = str(info.get("path") or "").strip()
+            if not raw_path:
+                return self.get_recents()
+            norm = os.path.normcase(os.path.normpath(raw_path))
+            items = [r for r in self.get_recents() if os.path.normcase(os.path.normpath(str(r.get("path") or ""))) != norm]
+            p = Path(raw_path)
+            size_bytes = info.get("sizeBytes")
+            if size_bytes is None and p.exists():
+                try:
+                    size_bytes = p.stat().st_size
+                except OSError:
+                    size_bytes = 0
+            entry = {
+                "path": str(raw_path),
+                "name": str(info.get("name") or p.name),
+                "kind": str(info.get("kind") or p.suffix.lstrip(".").lower() or "pdf"),
+                "pageCount": int(info.get("pageCount") or 0),
+                "sizeBytes": int(size_bytes or 0),
+                "lastOpenedAt": time.time(),
+                "lastAction": str(action_label or "Opened"),
+            }
+            items.insert(0, entry)
+            items = items[:40]
+            self._write_json(self._recents_file, items)
+            return items
+
+    def remove_recent(self, path: str) -> list[dict[str, Any]]:
+        with self._lock:
+            norm = os.path.normcase(os.path.normpath(str(path or "")))
+            items = [r for r in self.get_recents() if os.path.normcase(os.path.normpath(str(r.get("path") or ""))) != norm]
+            self._write_json(self._recents_file, items)
+            return items
+
+    def rename_recent_path(self, old_path: str, new_path: str, new_name: str) -> list[dict[str, Any]]:
+        with self._lock:
+            old_norm = os.path.normcase(os.path.normpath(str(old_path or "")))
+            recents = self.get_recents()
+            for r in recents:
+                if os.path.normcase(os.path.normpath(str(r.get("path") or ""))) == old_norm:
+                    r["path"] = new_path
+                    r["name"] = new_name
+            self._write_json(self._recents_file, recents)
+
+            history = self.get_history()
+            changed = False
+            for h in history:
+                if os.path.normcase(os.path.normpath(str(h.get("primaryOutput") or ""))) == old_norm:
+                    h["primaryOutput"] = new_path
+                    h["primaryName"] = new_name
+                    changed = True
+                if isinstance(h.get("outputs"), list):
+                    new_outs = []
+                    for out in h["outputs"]:
+                        if os.path.normcase(os.path.normpath(str(out or ""))) == old_norm:
+                            new_outs.append(new_path)
+                            changed = True
+                        else:
+                            new_outs.append(out)
+                    h["outputs"] = new_outs
+            if changed:
+                self._write_json(self._history_file, history)
+            return recents
+
+    def record_recent_search(self, query: str) -> list[str]:
+        with self._lock:
+            q = (query or "").strip()
+            s = self.get_settings()
+            cur = [x for x in (s.get("recentSearches") or []) if isinstance(x, str)]
+            if q:
+                cur = [x for x in cur if x.lower() != q.lower()]
+                cur.insert(0, q)
+                cur = cur[:10]
+                self.update_settings({"recentSearches": cur})
+            return cur
+
+    def clear_recent_searches(self) -> list[str]:
+        with self._lock:
+            self.update_settings({"recentSearches": []})
+            return []
+
+    def toggle_favorite_tool(self, tool_id: str) -> list[str]:
+        with self._lock:
+            s = self.get_settings()
+            favs = [x for x in (s.get("favoriteToolIds") or []) if isinstance(x, str)]
+            if tool_id in favs:
+                favs = [x for x in favs if x != tool_id]
+            else:
+                favs.append(tool_id)
+            self.update_settings({"favoriteToolIds": favs})
+            return favs
+
+    def set_pinned_quick_tools(self, tool_ids: list[str]) -> list[str]:
+        with self._lock:
+            from ..catalog import DEFAULT_QUICK_TOOL_IDS, TOOL_BY_ID
+            cleaned: list[str] = []
+            seen: set[str] = set()
+            for tid in tool_ids or []:
+                if tid in TOOL_BY_ID and tid not in seen:
+                    cleaned.append(tid)
+                    seen.add(tid)
+            if not cleaned:
+                cleaned = list(DEFAULT_QUICK_TOOL_IDS)
+            cleaned = cleaned[:7]
+            self.update_settings({"pinnedQuickToolIds": cleaned})
+            return cleaned
 
     def get_output_dir(self) -> Path:
         d = Path(self.get_settings().get("outputDir") or self.outputs_dir)

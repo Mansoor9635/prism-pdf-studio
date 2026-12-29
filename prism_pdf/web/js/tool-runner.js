@@ -378,6 +378,7 @@ window.PrismRunner = (() => {
           (jid) => { runningJobId = jid; }
         );
         if (res.history) context.setHistory(res.history);
+        if (res.recents && context.setRecents) context.setRecents(res.recents);
         updateTab({ dirty: false });
         renderResults(res);
       } catch (err) {
