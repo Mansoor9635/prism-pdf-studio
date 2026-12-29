@@ -11,7 +11,8 @@ Native Kotlin + Jetpack Compose port of **PrismPDF Studio** engineered for both 
     - `FULL_GLASS`: API 33+, `>= 4608 MB` RAM (6 GB+ devices), Battery Saver off, Reduce Transparency off → full blur + small-control refraction.
     - `FROSTED_BLUR`: API 31–32 or 3–4 GB RAM → backdrop blur without refraction shader.
     - `SOLID_FAST`: API 24–30 (Android 7.0–11), `< 3 GB RAM`, `isLowRamDevice`, Battery Saver, or user's **Reduce Transparency** toggle → zero GPU blur passes, fast translucent solid surfaces.
-  - Single accent color (`#0A66D6` light / `#4EA1FF` dark), Material Icons Rounded (Apache 2.0), `8dp` grid, `48dp` minimum touch targets, TalkBack descriptions, Light & Dark themes, Reduce Motion support.
+  - System-wide custom theme personalization (`ThemeEngine`): `System` / `Light` / `Dark` modes, 12 curated presets (default Prism Blue `#509CF8`), native Compose HSV + hex custom color picker with WCAG contrast tuning, optional Android 12+ dynamic wallpaper accent, Material Icons Rounded (Apache 2.0), `48dp` minimum touch targets, TalkBack descriptions, and Reduce Motion support.
+  - Persistent 4-tab navigation (`Home`, `Tools`, `Files`, `History`), compact action-first Home screen, customizable Quick tools grid, categorized 43-tool hub with favorites/pins, and offline Universal Search with synonym matching.
 - **All 43 PDF tools, 100% offline**
   - Authoritative catalog matching desktop `prism_pdf/catalog.py`.
   - Built on Apache-2.0 `PdfRenderer` + `PdfBox-Android 2.0.27.0` (temp-file backed) + bundled offline **ML Kit Text Recognition 16.0.1** + pure-Kotlin OOXML/CSV writers (`.docx`, `.xlsx`, `.pptx`, `.csv`, `.txt`) + Android `WebView` HTML-to-PDF.

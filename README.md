@@ -3,7 +3,7 @@
 A native, 100% offline **Windows 11 desktop & Android PDF viewer, editor, and converter**.
 
 - **Windows Desktop (`prism_pdf/`):** Built with **PySide6 (Qt WebEngine)**, **PyMuPDF**, **fontTools**, **RapidOCR (ONNX)**, and a calm **Windows 11 Fluent Design** interface.
-- **Android Mobile & Tablet (`android/`):** Native **Kotlin + Jetpack Compose** app with **Haze 2.3.0** tiered frosted & liquid glass UI, **PdfRenderer**, **PdfBox-Android**, bundled offline **ML Kit OCR**, and pure-Kotlin OOXML/CSV writers.
+- **Android Mobile & Tablet (`android/`):** Native **Kotlin + Jetpack Compose** app with an action-first 4-tab UI (`Home`, `Tools`, `Files`, `History`), system-wide custom theme & accent personalization, **Haze 2.3.0** tiered frosted & liquid glass overlays, **PdfRenderer**, **PdfBox-Android**, bundled offline **ML Kit OCR**, and pure-Kotlin OOXML/CSV writers.
 
 Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's workflows), inline text editing, off-thread cancellable search, memory-bounded rendering, and optional **GitHub Releases** updates.
 
@@ -27,11 +27,11 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Android App (Standalone APK — Android 7.0+ / API 24–37)
 
-- **Latest Release:** [PrismPDF Studio v1.2.1](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.2.1)
-- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.2.1-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-universal.apk) (`50.88 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-universal.apk.sha256))
+- **Latest Release:** [PrismPDF Studio v1.3.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.3.0)
+- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.3.0-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-universal.apk) (`50.98 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-universal.apk.sha256))
 - **Smaller ABI-specific APKs:**
-  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.2.1-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-arm64-v8a.apk) (`22.23 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-arm64-v8a.apk.sha256))
-  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.2.1-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-armeabi-v7a.apk) (`18.15 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.2.1/PrismPDFStudio-1.2.1-armeabi-v7a.apk.sha256))
+  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.3.0-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-arm64-v8a.apk) (`22.34 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-arm64-v8a.apk.sha256))
+  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.3.0-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-armeabi-v7a.apk) (`18.25 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.3.0/PrismPDFStudio-1.3.0-armeabi-v7a.apk.sha256))
 
 Native Kotlin + Jetpack Compose port located in [`android/`](android/) supporting **Android 7.0 (API 24) through Android 17 (API 37)** across phones, foldables, and tablets.
 
@@ -40,8 +40,10 @@ Native Kotlin + Jetpack Compose port located in [`android/`](android/) supportin
   - **`FULL_GLASS`** (API 33+, `>= 4608 MB` RAM, Battery Saver off, Reduce Transparency off): backdrop blur + adaptive tint + specular highlight + refraction on small circular icon controls only.
   - **`FROSTED_BLUR`** (API 31–32 or 3–4 GB mid-range devices): backdrop blur without refraction shader (prevents mid-range jank/ANRs).
   - **`SOLID_FAST`** (API 24–30, `< 3 GB` RAM, `isLowRamDevice`, Battery Saver, or user's **Reduce Transparency** toggle): zero GPU blur passes, fast translucent solid surfaces.
-- **Design & Accessibility:** Single accent color (`#0A66D6` light / `#4EA1FF` dark), Material Icons Rounded (Apache 2.0), `8dp` grid, `48dp` minimum touch targets, Light / Dark / System themes, Reduce Motion support, TalkBack labels, Predictive Back, and tablet/foldable persistent side panel.
-- **Home & Reader:** Collapsing title header, floating glass search pill filtering files and all 43 tools, real `RGB_565` PDF thumbnails for recent files, edge-to-edge scrolling with auto-hiding chrome, pinch/pan/double-tap zoom, morphing bottom dock (`Annotate`, `Edit`, `Pages`, `Sign`, `Share`), Sejda-style tap-to-edit text blocks, draggable sheets (`Pages`, `Bookmarks`, `Search`, `Comments`), reusable Signature Pad, Undo/Redo, and SAF Save As / Share.
+- **Action-First Redesign & 4-Tab Navigation (v1.3.0):** Compact Home header (`Open a PDF` + `Create blank PDF`), up to 3 compact Recent file rows with real metadata and overflow menu (`Open`, `Rename`, `Share`, `Details`, `Remove from recent`), customizable 4-column Quick tools grid (7 pins + `More tools`), persistent `Home` / `Tools` / `Files` / `History` bottom bar, dedicated 43-tool hub with categories/favorites/pins, and instant local **Universal Search** with synonym matching (e.g., `"Reduce size"` → `Compress`).
+- **System-Wide Custom Theme & Personalization (v1.3.0):** Dedicated **Appearance** screen with `System` / `Light` / `Dark` modes, **12 curated accent presets** (default **Prism Blue `#509CF8`**), native Compose **Custom Color Picker** (2D HSV saturation/value pad + rainbow hue bar + validated hex input + live WCAG contrast readout), optional Android 12+ dynamic wallpaper accent, live preview card, and **Reset appearance**. Contrast-safe tonal variants are applied across screens, dialogs, toolbars, and editor selection outlines without altering PDF content.
+- **Design & Accessibility:** Material Icons Rounded (Apache 2.0), `48dp` minimum touch targets, non-color selection indicators, Reduce Motion support, TalkBack labels, Predictive Back, and tablet/foldable adaptive layout.
+- **Reader & Inline Editor:** Edge-to-edge scrolling with auto-hiding chrome, pinch/pan/double-tap zoom, morphing bottom dock (`Annotate`, `Edit`, `Pages`, `Sign`, `Share`), Sejda-style tap-to-edit text blocks with font/color detection and background sampling, draggable sheets (`Pages`, `Bookmarks`, `Search`, `Comments`), reusable Signature Pad, Undo/Redo, and SAF Save As / Share.
 - **Complete 43 Offline PDF Tools:** Exact parity with `prism_pdf/catalog.py` using Apache-2.0 `PdfRenderer`, `PdfBox-Android 2.0.27.0` (`MemoryUsageSetting.setupTempFileOnly()`), bundled offline **ML Kit Text Recognition 16.0.1**, pure-Kotlin `.docx`/`.xlsx`/`.pptx`/`.csv`/`.txt` writers (no Apache POI bloat), and offline Android `WebView` HTML-to-PDF.
 - **Memory & Crash Safety:** Heap-bounded `LruCache` (`min(12% heap, 48 MB)` normally / `min(10% heap, 24 MB)` low-RAM) with `RGB_565` conversion for thumbnails & low-RAM pages, plus an atomic JSON **`EditJournal`** persisting unsaved edits across rotation and process death.
 
@@ -54,13 +56,13 @@ $env:ANDROID_HOME = "C:\Users\akhte\AppData\Local\Android\Sdk"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/outputs/apk/release/`, `12/12` unit tests passing; currently debug-signed for direct sideloading & in-place updates):
+Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/outputs/apk/release/`, `20/20` unit tests passing; currently debug-signed for direct sideloading & in-place updates):
 
 | APK Variant | Size | SHA-256 |
 |---|---|---|
-| `app-armeabi-v7a-release.apk` | **18.15 MB** | `4f31b059f16fcba60e8b19a05901104adda077bd47b7b1bcb27e076be502caf3` |
-| `app-arm64-v8a-release.apk` | **22.23 MB** | `e273d60694aaa723861887ba10d96b1826f67bff5c0148772b6058d99eb54409` |
-| `app-universal-release.apk` | **50.88 MB** | `cb9ef168e631f86b77f898640b7a765b2c0b412188333e166a363ba219636306` |
+| `app-armeabi-v7a-release.apk` | **18.25 MB** | `58cd2d30bdc8d76636f10a5856920795332d0255816f34779109a4461152243f` |
+| `app-arm64-v8a-release.apk` | **22.34 MB** | `1a3d24a3815dd900a3bf21e274b02c9d7d51ac0060e17380fe7a059f93aa9d53` |
+| `app-universal-release.apk` | **50.98 MB** | `2e58bbd695cf5472b8ef0635deea23dd5f4d500f3861497cc403359108afd045` |
 
 ### Android Emulator Measurements (`Medium_Phone_API_37.0`, Android 17 / API 37, software SwiftShader GPU)
 - **Launch times:** Cold `2069–2270 ms` · Warm `1389–1466 ms`.
