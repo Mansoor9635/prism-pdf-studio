@@ -2,7 +2,9 @@ package com.prismpdf.studio.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,13 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,6 +32,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,16 +48,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.prismpdf.studio.BuildConfig
 import com.prismpdf.studio.core.glass.GlassCapabilities
-import com.prismpdf.studio.core.glass.GlassTier
 import com.prismpdf.studio.core.glass.PrismPrimaryButton
+import com.prismpdf.studio.core.theme.AccentSource
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
-import com.prismpdf.studio.core.theme.ThemeMode
+import com.prismpdf.studio.core.theme.ThemeEngine
 import com.prismpdf.studio.core.util.FileHelpers
 import com.prismpdf.studio.data.AppSettings
 import com.prismpdf.studio.data.AppUpdater
 import com.prismpdf.studio.data.ReleaseUpdateInfo
+import com.prismpdf.studio.ui.components.ToolIconBadge
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +67,8 @@ fun SettingsSheet(
     settings: AppSettings,
     capabilities: GlassCapabilities,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenAppearance: () -> Unit,
+    onRestoreDefaultQuickTools: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -74,6 +83,13 @@ fun SettingsSheet(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloading by remember { mutableStateOf(false) }
 
+    val activeAccentSummary = when (settings.accentSource) {
+        AccentSource.SYSTEM_DYNAMIC -> "System accent"
+        AccentSource.CUSTOM -> "Custom ${settings.customAccentHex.uppercase()}"
+        AccentSource.PRESET -> ThemeEngine.presetOrDefault(settings.presetAccentId).name
+    }
+    val modeLabel = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -85,7 +101,7 @@ fun SettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = PrismSpacing.md)
+                .padding(horizontal = PrismSpacing.screen)
                 .padding(bottom = PrismSpacing.xl)
         ) {
             Text(
@@ -93,27 +109,56 @@ fun SettingsSheet(
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary
             )
-            Spacer(Modifier.height(PrismSpacing.fine))
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = "Active glass tier: ${capabilities.tier.name.replace('_', ' ')} (${capabilities.totalRamMb} MB RAM)",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Active glass tier: ${capabilities.tier.name.replace('_', ' ')} • ${capabilities.totalRamMb} MB RAM",
+                style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary
             )
 
             Spacer(Modifier.height(PrismSpacing.md))
-            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Spacer(Modifier.height(PrismSpacing.xs))
-            Row(horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)) {
-                ThemeMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onUpdateSettings { it.copy(themeModeName = mode.name) } },
-                        label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                    )
+
+            // Dedicated Appearance Personalization entry
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(PrismShapes.card)
+                    .background(colors.surface)
+                    .border(1.dp, colors.hairline, PrismShapes.card)
+                    .clickable {
+                        onDismiss()
+                        onOpenAppearance()
+                    }
+                    .padding(PrismSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ToolIconBadge(icon = Icons.Rounded.Palette, size = 44.dp, iconSize = 22.dp)
+                Spacer(Modifier.width(PrismSpacing.sm))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Text("$modeLabel • $activeAccentSummary", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                 }
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary)
             }
 
-            Spacer(Modifier.height(PrismSpacing.md))
+            Spacer(Modifier.height(PrismSpacing.xs))
+            TextButton(onClick = {
+                onRestoreDefaultQuickTools()
+                cacheMessage = "Home quick tools restored to defaults."
+            }) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Restore default Home quick tools")
+            }
+
+            Spacer(Modifier.height(PrismSpacing.xs))
             HorizontalDivider(color = colors.hairline)
             Spacer(Modifier.height(PrismSpacing.sm))
 
@@ -125,7 +170,7 @@ fun SettingsSheet(
             )
             SettingToggleRow(
                 title = "Reduce motion",
-                subtitle = "Minimizes spring transitions and shared element animation.",
+                subtitle = "Minimizes spring transitions and press animations.",
                 checked = settings.reduceMotion,
                 onCheckedChange = { checked -> onUpdateSettings { it.copy(reduceMotion = checked) } }
             )
@@ -141,7 +186,7 @@ fun SettingsSheet(
             Spacer(Modifier.height(PrismSpacing.md))
 
             Text("Updates & Storage", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Spacer(Modifier.height(PrismSpacing.xs))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "Installed version: v${BuildConfig.VERSION_NAME} • Repo: ${settings.githubRepo}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -154,7 +199,9 @@ fun SettingsSheet(
                 horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
             ) {
                 OutlinedButton(
-                    modifier = Modifier.weight(1f).height(PrismSpacing.minTouchTarget),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(PrismSpacing.minTouchTarget),
                     onClick = {
                         val freed = FileHelpers.clearCache(context)
                         cacheMessage = "Cleared ${FileHelpers.formatBytes(freed)} of cached temp files."
@@ -187,7 +234,7 @@ fun SettingsSheet(
             if (checking) {
                 Spacer(Modifier.height(PrismSpacing.xs))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.accent)
                     Spacer(Modifier.width(8.dp))
                     Text("Contacting GitHub Releases...", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 }
@@ -223,6 +270,8 @@ fun SettingsSheet(
                         if (downloading) {
                             LinearProgressIndicator(
                                 progress = { downloadProgress },
+                                color = colors.accent,
+                                trackColor = colors.progressTrack,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
@@ -247,7 +296,7 @@ fun SettingsSheet(
                         }
                     } else if (info.hasUpdate) {
                         Text(
-                            text = "No Android APK asset is attached to v${info.latestVersion} yet (Windows release only).",
+                            text = "No Android APK asset is attached to v${info.latestVersion} yet.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )

@@ -615,18 +615,138 @@ object ToolCatalog {
 
     val BY_ID: Map<String, PdfToolSpec> = TOOLS.associateBy { it.id }
 
+    /** User-facing redesigned categories on the dedicated Tools screen (accurate mapping for all 43 tools). */
+    val HUB_CATEGORIES: List<ToolCategory> = listOf(
+        ToolCategory("all", "All", Icons.Rounded.Apps),
+        ToolCategory("favorites", "Pinned", Icons.Rounded.StarOutline),
+        ToolCategory("edit_sign", "Edit & Sign", Icons.Rounded.Edit),
+        ToolCategory("organize", "Organize", Icons.Rounded.Layers),
+        ToolCategory("convert", "Convert", Icons.Rounded.SwapHoriz),
+        ToolCategory("optimize", "Optimize", Icons.Rounded.Bolt),
+        ToolCategory("protect", "Protect", Icons.Rounded.Shield),
+        ToolCategory("create", "Create", Icons.Rounded.AddBox),
+        ToolCategory("other", "Utilities", Icons.Rounded.Tune)
+    )
+
+    val QUICK_LABEL_OVERRIDES: Map<String, String> = mapOf(
+        "pdf-editor" to "Edit PDF",
+        "sign-pdf" to "Sign PDF",
+        "merge-pdf" to "Merge",
+        "split-pdf" to "Split PDF",
+        "compress-pdf" to "Compress",
+        "pdf-to-word" to "Convert",
+        "delete-pdf-pages" to "Delete pages"
+    )
+
+    private val TOOL_SYNONYMS: Map<String, List<String>> = mapOf(
+        "pdf-editor" to listOf("edit text", "modify pdf", "write on pdf", "type", "annotate", "highlight", "draw", "inline edit"),
+        "sign-pdf" to listOf("add signature", "signature", "sign", "fill form", "initials", "autograph", "date", "checkmark"),
+        "pdf-forms" to listOf("make form", "fillable", "acroform", "input field", "create form", "survey"),
+        "delete-pdf-pages" to listOf("remove pages", "drop pages", "erase pages", "delete", "cut page"),
+        "merge-pdf" to listOf("combine pdfs", "combine", "join", "append", "unite", "put together", "bind"),
+        "alternate-mix-pdf" to listOf("interleave", "duplex", "front back", "shuffle pages", "mix"),
+        "organize-pdf" to listOf("reorder", "rearrange", "move pages", "sort pages", "duplicate"),
+        "split-pdf" to listOf("divide", "separate", "break apart", "cut pdf", "split pages"),
+        "extract-pdf-pages" to listOf("export pages", "pull pages", "save pages", "copy pages"),
+        "split-pdf-by-outline" to listOf("split chapters", "bookmarks", "toc", "outline"),
+        "split-pdf-down-the-middle" to listOf("half", "two page scan", "book split", "a3 to a4", "middle"),
+        "split-pdf-by-size" to listOf("file size limit", "smaller chunks", "under mb"),
+        "split-pdf-by-text" to listOf("regex", "invoice number", "keyword split"),
+        "compress-pdf" to listOf("reduce size", "shrink", "smaller file", "optimize", "email size", "downsample", "mb to kb"),
+        "deskew-pdf" to listOf("straighten", "fix crooked", "tilt", "align scan"),
+        "ocr-pdf" to listOf("scan text", "searchable", "recognize text", "read image", "extract scanned"),
+        "encrypt-pdf" to listOf("lock document", "lock pdf", "password", "secure", "protect", "aes", "encrypt"),
+        "unlock-pdf" to listOf("remove password", "decrypt", "unprotect", "open lock"),
+        "watermark-pdf" to listOf("stamp", "confidential", "draft", "brand", "overlay"),
+        "flatten-pdf" to listOf("read only", "bake", "lock form", "finalize", "permanent"),
+        "pdf-to-word" to listOf("convert to word", "docx", "doc", "editable word", "convert"),
+        "pdf-to-excel" to listOf("xlsx", "csv", "spreadsheet", "table extract", "convert"),
+        "pdf-to-ppt" to listOf("pptx", "powerpoint", "slides", "presentation", "convert"),
+        "pdf-to-jpg" to listOf("pdf to image", "png", "webp", "export picture", "photo", "convert"),
+        "extract-text-from-pdf" to listOf("txt", "plain text", "copy all text", "convert"),
+        "html-to-pdf" to listOf("make pdf", "web to pdf", "webpage", "markup", "create pdf"),
+        "jpg-to-pdf" to listOf("pictures to pdf", "images to pdf", "photos to pdf", "camera", "png to pdf", "make pdf", "create pdf"),
+        "word-to-pdf" to listOf("docx to pdf", "doc to pdf", "txt to pdf", "make pdf", "create pdf"),
+        "bates-numbering-pdf" to listOf("legal numbering", "exhibit", "bates stamp"),
+        "pdf-bookmarks" to listOf("table of contents", "outline", "chapters", "toc"),
+        "crop-pdf" to listOf("trim margins", "cut borders", "resize frame"),
+        "edit-pdf-metadata" to listOf("author", "title", "properties", "keywords", "info"),
+        "extract-images-from-pdf" to listOf("save pictures", "pull images", "embedded photos"),
+        "flip-pdf" to listOf("mirror", "horizontal flip", "vertical flip"),
+        "grayscale-pdf" to listOf("black and white", "monochrome", "bw", "save ink"),
+        "header-footer-pdf" to listOf("running header", "footer", "date stamp", "margin text"),
+        "n-up-pdf" to listOf("multiple pages per sheet", "handout", "2-up", "4-up", "impose"),
+        "page-numbers-pdf" to listOf("numbering", "roman numerals", "add numbers"),
+        "rename-pdf" to listOf("batch rename", "auto name", "title name"),
+        "repair-pdf" to listOf("fix corrupted", "broken pdf", "recover", "damaged"),
+        "resize-pdf" to listOf("a4", "letter", "a3", "scale page", "margins", "paper size"),
+        "rotate-pdf-pages" to listOf("turn page", "90 degrees", "landscape", "portrait", "orientation"),
+        "delete-pdf-annotations" to listOf("clean markup", "strip comments", "remove highlights", "erase notes")
+    )
+
+    fun hubCategoryFor(tool: PdfToolSpec): String = when (tool.id) {
+        "pdf-editor", "sign-pdf", "delete-pdf-annotations" -> "edit_sign"
+        "delete-pdf-pages", "merge-pdf", "alternate-mix-pdf", "organize-pdf",
+        "split-pdf", "extract-pdf-pages", "split-pdf-by-outline", "split-pdf-down-the-middle",
+        "split-pdf-by-size", "split-pdf-by-text", "rotate-pdf-pages", "crop-pdf", "flip-pdf",
+        "n-up-pdf", "resize-pdf" -> "organize"
+        "pdf-to-word", "pdf-to-excel", "pdf-to-ppt", "pdf-to-jpg", "extract-text-from-pdf",
+        "html-to-pdf", "jpg-to-pdf", "word-to-pdf" -> "convert"
+        "compress-pdf", "deskew-pdf", "ocr-pdf", "grayscale-pdf", "repair-pdf" -> "optimize"
+        "encrypt-pdf", "unlock-pdf", "watermark-pdf", "flatten-pdf" -> "protect"
+        "pdf-forms", "pdf-bookmarks" -> "create"
+        else -> "other"
+    }
+
+    fun quickLabel(tool: PdfToolSpec): String = QUICK_LABEL_OVERRIDES[tool.id] ?: tool.name
+
+    fun searchTools(query: String): List<PdfToolSpec> {
+        val trimmed = query.trim().lowercase()
+        if (trimmed.isEmpty()) return TOOLS
+        val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return TOOLS.mapNotNull { tool ->
+            val name = tool.name.lowercase()
+            val sub = tool.subtitle.lowercase()
+            val syns = TOOL_SYNONYMS[tool.id].orEmpty()
+            val hubLabel = HUB_CATEGORIES.firstOrNull { it.id == hubCategoryFor(tool) }?.label?.lowercase().orEmpty()
+            val haystack = "$name ${tool.id} $sub $hubLabel ${syns.joinToString(" ")}"
+            if (!tokens.all { haystack.contains(it) }) return@mapNotNull null
+
+            val score = when {
+                name == trimmed -> 100
+                name.startsWith(trimmed) -> 85
+                syns.any { it == trimmed } -> 80
+                syns.any { it.contains(trimmed) } -> 70
+                name.contains(trimmed) -> 65
+                sub.contains(trimmed) -> 40
+                else -> 25
+            }
+            tool to score
+        }
+            .sortedWith(compareByDescending<Pair<PdfToolSpec, Int>> { it.second }.thenBy { it.first.name })
+            .map { it.first }
+    }
+
+    fun filterForHub(categoryId: String, favoriteIds: Set<String>, query: String, sortAZ: Boolean): List<PdfToolSpec> {
+        val base = if (query.isNotBlank()) {
+            searchTools(query)
+        } else {
+            when (categoryId) {
+                "all" -> TOOLS
+                "favorites" -> TOOLS.filter { it.id in favoriteIds }
+                else -> TOOLS.filter { hubCategoryFor(it) == categoryId }
+            }
+        }
+        return if (sortAZ && query.isBlank()) base.sortedBy { it.name.lowercase() } else base
+    }
+
     fun filterByCategory(categoryId: String, query: String = ""): List<PdfToolSpec> {
-        val base = when (categoryId) {
+        val trimmed = query.trim()
+        if (trimmed.isNotEmpty()) return searchTools(trimmed)
+        return when (categoryId) {
             "all" -> TOOLS
             "popular" -> TOOLS.filter { it.popular }
             else -> TOOLS.filter { it.categoryId == categoryId }
-        }
-        val trimmed = query.trim().lowercase()
-        if (trimmed.isEmpty()) return base
-        return TOOLS.filter {
-            it.name.lowercase().contains(trimmed) ||
-                it.subtitle.lowercase().contains(trimmed) ||
-                it.id.lowercase().contains(trimmed)
         }
     }
 }

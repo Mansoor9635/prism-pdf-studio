@@ -123,6 +123,7 @@ fun PageEditOverlayCanvas(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f) }
+    val activeAccent = PrismTheme.colors.accent
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -145,13 +146,13 @@ fun PageEditOverlayCanvas(
                 val bw = ((block.right - block.left) * w).coerceAtLeast(8f)
                 val bh = ((block.bottom - block.top) * h).coerceAtLeast(8f)
                 drawRoundRect(
-                    color = Color(0x0D0A66D6),
+                    color = activeAccent.copy(alpha = 0.06f),
                     topLeft = Offset(bx - 2f, by - 1f),
                     size = Size(bw + 4f, bh + 2f),
                     cornerRadius = CornerRadius(3f, 3f)
                 )
                 drawRoundRect(
-                    color = Color(0x660A66D6),
+                    color = activeAccent.copy(alpha = 0.45f),
                     topLeft = Offset(bx - 2f, by - 1f),
                     size = Size(bw + 4f, bh + 2f),
                     cornerRadius = CornerRadius(3f, 3f),
@@ -233,7 +234,7 @@ fun PageEditOverlayCanvas(
                     }
                     if (showTextBlockOutlines) {
                         drawRoundRect(
-                            color = Color(0xAA0A66D6),
+                            color = activeAccent.copy(alpha = 0.72f),
                             topLeft = Offset(left - 2f, top - 1.5f),
                             size = Size(bw + 4f, bh + 3f),
                             cornerRadius = CornerRadius(3f, 3f),
@@ -267,7 +268,7 @@ fun PageEditOverlayCanvas(
                     }
                     if (showTextBlockOutlines && op.kind == EditOpKind.TEXT_ADD) {
                         drawRoundRect(
-                            color = Color(0x880A66D6),
+                            color = activeAccent.copy(alpha = 0.58f),
                             topLeft = Offset(left - 2f, top - 1.5f),
                             size = Size(bw + 4f, bh + 3f),
                             cornerRadius = CornerRadius(3f, 3f),
@@ -426,7 +427,7 @@ fun InlineTextEditorOverlay(
         val b = (state.bgColorHex and 0xFFL) / 255.0
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    val activeBorderColor = if (bgLum < 0.45) Color(0xCCFFFFFF) else Color(0xFF0A66D6)
+    val activeBorderColor = if (bgLum < 0.45) Color(0xCCFFFFFF) else PrismTheme.colors.accent
 
     // 2. Direct on-page live BasicTextField right at the PDF text coordinates
     Box(

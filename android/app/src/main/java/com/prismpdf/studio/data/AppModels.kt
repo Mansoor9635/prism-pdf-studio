@@ -1,7 +1,21 @@
 package com.prismpdf.studio.data
 
+import com.prismpdf.studio.core.theme.AccentSource
+import com.prismpdf.studio.core.theme.ThemeEngine
 import com.prismpdf.studio.core.theme.ThemeMode
 import kotlinx.serialization.Serializable
+
+@Serializable
+data class HistoryEntry(
+    val id: String,
+    val name: String,
+    val cachedPath: String = "",
+    val uriString: String = "",
+    val actionLabel: String = "Opened",
+    val sizeBytes: Long = 0L,
+    val pageCount: Int = 0,
+    val timestampMs: Long = System.currentTimeMillis()
+)
 
 @Serializable
 data class RecentFileEntry(
@@ -32,6 +46,12 @@ data class PointNorm(
 @Serializable
 data class AppSettings(
     val themeModeName: String = ThemeMode.SYSTEM.name,
+    val accentSourceName: String = AccentSource.PRESET.name,
+    val presetAccentId: String = ThemeEngine.DEFAULT_PRESET_ID,
+    val customAccentHex: String = ThemeEngine.DEFAULT_ACCENT_LABEL,
+    val pinnedQuickToolIds: List<String> = DEFAULT_QUICK_TOOL_IDS,
+    val favoriteToolIds: List<String> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
     val lowRamMode: Boolean = false,
@@ -40,11 +60,27 @@ data class AppSettings(
 ) {
     val themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(themeModeName) }.getOrDefault(ThemeMode.SYSTEM)
+
+    val accentSource: AccentSource
+        get() = runCatching { AccentSource.valueOf(accentSourceName) }.getOrDefault(AccentSource.PRESET)
+
+    companion object {
+        val DEFAULT_QUICK_TOOL_IDS = listOf(
+            "pdf-editor",
+            "sign-pdf",
+            "merge-pdf",
+            "split-pdf",
+            "compress-pdf",
+            "pdf-to-word",
+            "delete-pdf-pages"
+        )
+    }
 }
 
 @Serializable
 data class PersistedAppState(
     val recents: List<RecentFileEntry> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
     val signatures: List<SavedSignature> = emptyList(),
     val settings: AppSettings = AppSettings()
 )

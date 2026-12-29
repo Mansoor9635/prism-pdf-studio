@@ -16,8 +16,8 @@ android {
         applicationId = "com.prismpdf.studio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 121
-        versionName = "1.2.1"
+        versionCode = 122
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
