@@ -160,7 +160,7 @@ fun AppearanceScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = topInset + 8.dp, start = 4.dp, end = PrismSpacing.screen, bottom = 6.dp),
+                    .padding(top = topInset + PrismSpacing.xs, start = PrismSpacing.xs, end = PrismSpacing.screen, bottom = PrismSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PrismIconButton(
@@ -291,7 +291,7 @@ fun AppearanceScreen(
 
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(PrismSpacing.sm)
                         ) {
                             ThemeEngine.PRESETS.chunked(6).forEach { rowPresets ->
                                 Row(

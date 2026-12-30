@@ -124,10 +124,10 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .background(colors.background)
                 .padding(
-                    top = topInset + 6.dp,
+                    top = topInset + PrismSpacing.xs,
                     start = PrismSpacing.screen,
                     end = PrismSpacing.xs,
-                    bottom = 6.dp
+                    bottom = PrismSpacing.xs
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -179,8 +179,8 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = PrismSpacing.screen,
                 end = PrismSpacing.screen,
-                top = PrismSpacing.sm,
-                bottom = bottomContentPadding + PrismSpacing.lg
+                top = PrismSpacing.xs,
+                bottom = bottomContentPadding + PrismSpacing.md
             ),
             verticalArrangement = Arrangement.spacedBy(PrismSpacing.lg)
         ) {
@@ -295,12 +295,12 @@ fun HomeScreen(
                         onClick = onCreateBlankPdf,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(PrismSpacing.secondaryButtonHeight)
                     )
                 }
             }
 
-            // Recent files section (compact horizontal rows, max 3)
+            // Recent files section (grouped tightly so header and rows share an 8dp rhythm)
             item(key = "recents_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)) {
                     Row(
@@ -322,7 +322,7 @@ fun HomeScreen(
                                     .defaultMinSize(minHeight = 40.dp)
                                     .clip(PrismShapes.control)
                                     .clickable(onClick = onOpenSeeAllRecents)
-                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .padding(horizontal = PrismSpacing.xs, vertical = PrismSpacing.xs)
                             )
                         }
                     }
@@ -335,20 +335,19 @@ fun HomeScreen(
                             actionLabel = "Open PDF",
                             onAction = onOpenPdfPicker
                         )
+                    } else {
+                        topRecents.forEach { entry ->
+                            DocumentListRow(
+                                entry = entry,
+                                onOpen = { onOpenRecent(entry) },
+                                onRename = { renameTarget = entry },
+                                onShare = { onShareRecent(entry) },
+                                onDetails = { detailsTarget = entry },
+                                onRemove = { onRemoveRecent(entry) }
+                            )
+                        }
                     }
                 }
-            }
-
-            items(topRecents, key = { "home_rec_${it.uriString}_${it.cachedPath}" }) { entry ->
-                DocumentListRow(
-                    entry = entry,
-                    onOpen = { onOpenRecent(entry) },
-                    onRename = { renameTarget = entry },
-                    onShare = { onShareRecent(entry) },
-                    onDetails = { detailsTarget = entry },
-                    onRemove = { onRemoveRecent(entry) },
-                    modifier = Modifier.padding(top = 0.dp)
-                )
             }
 
             // Quick tools section (compact 4-column adaptive icon grid)
@@ -372,7 +371,7 @@ fun HomeScreen(
                                 .defaultMinSize(minHeight = 40.dp)
                                 .clip(PrismShapes.control)
                                 .clickable(onClick = onOpenAllTools)
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .padding(horizontal = PrismSpacing.xs, vertical = PrismSpacing.xs)
                         )
                     }
                     Spacer(Modifier.height(PrismSpacing.xs))
@@ -389,7 +388,7 @@ fun HomeScreen(
                             } + ("More tools" to (Icons.Rounded.Apps to onOpenAllTools))
 
                         val rows = itemsList.chunked(cols)
-                        Column(verticalArrangement = Arrangement.spacedBy(PrismSpacing.sm)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)) {
                             rows.forEach { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -469,7 +468,7 @@ private fun QuickToolTile(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .padding(horizontal = PrismSpacing.fine, vertical = PrismSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

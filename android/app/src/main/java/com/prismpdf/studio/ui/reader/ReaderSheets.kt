@@ -57,8 +57,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.prismpdf.studio.core.glass.GlassIconButton
 import com.prismpdf.studio.core.glass.PrismCard
+import com.prismpdf.studio.ui.components.PrismFilterChip
+import com.prismpdf.studio.ui.components.PrismIconButton
+import com.prismpdf.studio.ui.components.prismTextFieldColors
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
@@ -155,7 +157,7 @@ fun ReaderNavigatorContent(
     modifier: Modifier = Modifier
 ) {
     val colors = PrismTheme.colors
-    Column(modifier = modifier.padding(horizontal = PrismSpacing.md)) {
+    Column(modifier = modifier.padding(horizontal = PrismSpacing.screen)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +169,7 @@ fun ReaderNavigatorContent(
                 color = colors.textPrimary
             )
             if (onClose != null) {
-                GlassIconButton(
+                PrismIconButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = "Close panel",
                     onClick = onClose
@@ -177,13 +179,13 @@ fun ReaderNavigatorContent(
         Spacer(Modifier.height(PrismSpacing.xs))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
         ) {
             ReaderSheetTab.entries.forEach { tab ->
-                FilterChip(
+                PrismFilterChip(
                     selected = activeTab == tab,
                     onClick = { onSelectTab(tab) },
-                    label = { Text(tab.label, maxLines = 1) }
+                    label = tab.label
                 )
             }
         }
@@ -218,7 +220,7 @@ fun ReaderNavigatorContent(
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
                     ) {
                         items(bookmarks) { bm ->
                             PrismCard(
@@ -262,13 +264,15 @@ fun ReaderNavigatorContent(
                     onValueChange = onSearchQueryChange,
                     placeholder = { Text("Search text in PDF...") },
                     singleLine = true,
+                    colors = prismTextFieldColors(),
                     trailingIcon = {
                         if (isSearching) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
                         } else {
                             Icon(
                                 Icons.Rounded.Search,
                                 contentDescription = "Run search",
+                                tint = colors.accent,
                                 modifier = Modifier.clickable { onExecuteSearch() }
                             )
                         }
@@ -289,10 +293,10 @@ fun ReaderNavigatorContent(
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textTertiary
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(PrismSpacing.xs))
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
                     ) {
                         items(searchResults) { match ->
                             PrismCard(
@@ -325,7 +329,7 @@ fun ReaderNavigatorContent(
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
                     ) {
                         items(annotations, key = { it.id }) { ann ->
                             PrismCard(

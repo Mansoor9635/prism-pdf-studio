@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
 import com.prismpdf.studio.data.HistoryEntry
@@ -63,10 +64,10 @@ fun HistoryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    top = topInset + 10.dp,
+                    top = topInset + PrismSpacing.xs,
                     start = PrismSpacing.screen,
                     end = PrismSpacing.xs,
-                    bottom = 8.dp
+                    bottom = PrismSpacing.xs
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -134,6 +135,10 @@ fun HistoryScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            shape = PrismShapes.dialog,
             title = { Text("Clear history?") },
             text = { Text("This clears the activity list only. Your actual PDF files remain safe on your device.") },
             confirmButton = {
@@ -145,7 +150,7 @@ fun HistoryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel", color = colors.textSecondary) }
             }
         )
     }

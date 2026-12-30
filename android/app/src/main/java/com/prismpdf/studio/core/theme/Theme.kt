@@ -3,6 +3,7 @@ package com.prismpdf.studio.core.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -197,7 +198,8 @@ fun PrismPdfTheme(
 
     CompositionLocalProvider(
         LocalPrismColors provides prismColors,
-        LocalGlassCapabilities provides glassCapabilities
+        LocalGlassCapabilities provides glassCapabilities,
+        LocalContentColor provides prismColors.textPrimary
     ) {
         MaterialTheme(
             colorScheme = m3Scheme,

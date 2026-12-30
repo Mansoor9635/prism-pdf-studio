@@ -93,10 +93,10 @@ fun FilesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    top = topInset + 10.dp,
+                    top = topInset + PrismSpacing.xs,
                     start = PrismSpacing.screen,
                     end = PrismSpacing.xs,
-                    bottom = 6.dp
+                    bottom = PrismSpacing.xs
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {

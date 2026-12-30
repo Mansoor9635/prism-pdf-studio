@@ -19,14 +19,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +54,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.prismpdf.studio.core.glass.GlassIconButton
-import com.prismpdf.studio.core.glass.GlassTopBarContainer
 import com.prismpdf.studio.core.glass.PrismCard
 import com.prismpdf.studio.core.glass.PrismPrimaryButton
+import com.prismpdf.studio.ui.components.PrismFilterChip
+import com.prismpdf.studio.ui.components.PrismIconButton
+import com.prismpdf.studio.ui.components.WorkspaceHeader
+import com.prismpdf.studio.ui.components.WorkspaceStatusBanner
+import com.prismpdf.studio.ui.components.prismCheckboxColors
+import com.prismpdf.studio.ui.components.prismSliderColors
+import com.prismpdf.studio.ui.components.prismTextFieldColors
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
@@ -90,7 +98,6 @@ fun ToolWorkspaceScreen(
     val colors = PrismTheme.colors
     val caps = PrismTheme.glass
     val scope = rememberCoroutineScope()
-    val hazeState = rememberHazeState()
     var backProgress by remember { mutableFloatStateOf(0f) }
 
     val selectedFiles = remember { mutableStateListOf<File>().apply { addAll(initialFiles) } }
@@ -421,10 +428,9 @@ fun ToolWorkspaceScreen(
         }
     }
 
-    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -438,16 +444,25 @@ fun ToolWorkspaceScreen(
             }
             .background(colors.background)
     ) {
+        WorkspaceHeader(
+            title = tool.name,
+            subtitle = "Offline tool",
+            onBack = {
+                activeJob?.cancel()
+                onClose()
+            }
+        )
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(hazeState)
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    top = topInset + 76.dp,
-                    bottom = bottomInset + 32.dp,
-                    start = PrismSpacing.md,
-                    end = PrismSpacing.md
+                    start = PrismSpacing.screen,
+                    end = PrismSpacing.screen,
+                    top = PrismSpacing.md,
+                    bottom = bottomInset + PrismSpacing.xl
                 ),
             verticalArrangement = Arrangement.spacedBy(PrismSpacing.md)
         ) {
@@ -514,93 +529,96 @@ fun ToolWorkspaceScreen(
                     verticalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
                 ) {
                     Text("Options", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    val fieldColors = prismTextFieldColors()
+                    val checkColors = prismCheckboxColors()
+                    val sliderColors = prismSliderColors()
                     when (tool.id) {
                         "delete-pdf-pages", "extract-pdf-pages", "organize-pdf" -> {
-                            OutlinedTextField(pageRangeText, { pageRangeText = it }, label = { Text("Pages (e.g. 1,3-5)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(pageRangeText, { pageRangeText = it }, label = { Text("Pages (e.g. 1,3-5)") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "merge-pdf" -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = duplexPad, onCheckedChange = { duplexPad = it })
-                                Text("Pad odd PDFs for double-sided printing", style = MaterialTheme.typography.bodyMedium)
+                                Checkbox(checked = duplexPad, onCheckedChange = { duplexPad = it }, colors = checkColors)
+                                Text("Pad odd PDFs for double-sided printing", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                             }
                         }
                         "alternate-mix-pdf" -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = reverseSecond, onCheckedChange = { reverseSecond = it })
-                                Text("Reverse second file (duplex scan backs)", style = MaterialTheme.typography.bodyMedium)
+                                Checkbox(checked = reverseSecond, onCheckedChange = { reverseSecond = it }, colors = checkColors)
+                                Text("Reverse second file (duplex scan backs)", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                             }
                         }
                         "split-pdf" -> {
-                            OutlinedTextField(splitEveryN, { splitEveryN = it }, label = { Text("Split every N pages") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(splitEveryN, { splitEveryN = it }, label = { Text("Split every N pages") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "split-pdf-by-size" -> {
-                            OutlinedTextField(splitMaxKb, { splitMaxKb = it }, label = { Text("Max part size (KB)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(splitMaxKb, { splitMaxKb = it }, label = { Text("Max part size (KB)") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "split-pdf-by-text" -> {
-                            OutlinedTextField(splitPattern, { splitPattern = it }, label = { Text("Keyword or Regex pattern") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(splitPattern, { splitPattern = it }, label = { Text("Keyword or Regex pattern") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "split-pdf-down-the-middle" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = !splitHorizontal, onClick = { splitHorizontal = false }, label = { Text("Vertical") })
-                                FilterChip(selected = splitHorizontal, onClick = { splitHorizontal = true }, label = { Text("Horizontal") })
-                                FilterChip(selected = splitRtl, onClick = { splitRtl = !splitRtl }, label = { Text("RTL") })
+                                PrismFilterChip(selected = !splitHorizontal, onClick = { splitHorizontal = false }, label = "Vertical")
+                                PrismFilterChip(selected = splitHorizontal, onClick = { splitHorizontal = true }, label = "Horizontal")
+                                PrismFilterChip(selected = splitRtl, onClick = { splitRtl = !splitRtl }, label = "RTL")
                             }
                         }
                         "compress-pdf", "pdf-to-jpg" -> {
-                            Text("DPI: ${dpi.toInt()}", style = MaterialTheme.typography.labelMedium)
-                            Slider(value = dpi, onValueChange = { dpi = it }, valueRange = 72f..240f)
+                            Text("DPI: ${dpi.toInt()}", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            Slider(value = dpi, onValueChange = { dpi = it }, valueRange = 72f..240f, colors = sliderColors)
                             if (tool.id == "compress-pdf") {
-                                Text("JPEG Quality: ${quality.toInt()}%", style = MaterialTheme.typography.labelMedium)
-                                Slider(value = quality, onValueChange = { quality = it }, valueRange = 30f..92f)
+                                Text("JPEG Quality: ${quality.toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                                Slider(value = quality, onValueChange = { quality = it }, valueRange = 30f..92f, colors = sliderColors)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = grayscale, onCheckedChange = { grayscale = it })
-                                    Text("Convert to grayscale", style = MaterialTheme.typography.bodyMedium)
+                                    Checkbox(checked = grayscale, onCheckedChange = { grayscale = it }, colors = checkColors)
+                                    Text("Convert to grayscale", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                                 }
                             } else {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf("jpg", "png", "webp").forEach { fmt ->
-                                        FilterChip(selected = imageFormat == fmt, onClick = { imageFormat = fmt }, label = { Text(fmt.uppercase()) })
+                                        PrismFilterChip(selected = imageFormat == fmt, onClick = { imageFormat = fmt }, label = fmt.uppercase())
                                     }
                                 }
                             }
                         }
                         "deskew-pdf" -> {
-                            Text("Straighten angle: ${String.format("%.1f", skewAngle)}°", style = MaterialTheme.typography.labelMedium)
-                            Slider(value = skewAngle, onValueChange = { skewAngle = it }, valueRange = -10f..10f)
+                            Text("Straighten angle: ${String.format("%.1f", skewAngle)}°", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            Slider(value = skewAngle, onValueChange = { skewAngle = it }, valueRange = -10f..10f, colors = sliderColors)
                         }
                         "encrypt-pdf", "unlock-pdf" -> {
-                            OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(password, { password = it }, label = { Text("Password") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                             if (tool.id == "encrypt-pdf") {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = allowPrint, onCheckedChange = { allowPrint = it })
-                                    Text("Allow printing", style = MaterialTheme.typography.bodyMedium)
+                                    Checkbox(checked = allowPrint, onCheckedChange = { allowPrint = it }, colors = checkColors)
+                                    Text("Allow printing", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                                     Spacer(Modifier.width(12.dp))
-                                    Checkbox(checked = allowCopy, onCheckedChange = { allowCopy = it })
-                                    Text("Allow copying", style = MaterialTheme.typography.bodyMedium)
+                                    Checkbox(checked = allowCopy, onCheckedChange = { allowCopy = it }, colors = checkColors)
+                                    Text("Allow copying", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                                 }
                             }
                         }
                         "watermark-pdf" -> {
-                            OutlinedTextField(watermarkText, { watermarkText = it }, label = { Text("Watermark text") }, modifier = Modifier.fillMaxWidth())
-                            Text("Opacity: ${(watermarkOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
-                            Slider(value = watermarkOpacity, onValueChange = { watermarkOpacity = it }, valueRange = 0.08f..0.85f)
+                            OutlinedTextField(watermarkText, { watermarkText = it }, label = { Text("Watermark text") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                            Text("Opacity: ${(watermarkOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            Slider(value = watermarkOpacity, onValueChange = { watermarkOpacity = it }, valueRange = 0.08f..0.85f, colors = sliderColors)
                         }
                         "header-footer-pdf" -> {
-                            OutlinedTextField(headerText, { headerText = it }, label = { Text("Header ({page}, {total}, {date}, {file})") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(footerText, { footerText = it }, label = { Text("Footer") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(headerText, { headerText = it }, label = { Text("Header ({page}, {total}, {date}, {file})") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(footerText, { footerText = it }, label = { Text("Footer") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "bates-numbering-pdf" -> {
-                            OutlinedTextField(batesPrefix, { batesPrefix = it }, label = { Text("Bates prefix") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(batesPrefix, { batesPrefix = it }, label = { Text("Bates prefix") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "rotate-pdf-pages" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(90, 180, 270).forEach { d ->
-                                    FilterChip(selected = rotateDeg == d, onClick = { rotateDeg = d }, label = { Text("$d°") })
+                                    PrismFilterChip(selected = rotateDeg == d, onClick = { rotateDeg = d }, label = "$d°")
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("all", "odd", "even", "landscape").forEach { sc ->
-                                    FilterChip(selected = rotateScope == sc, onClick = { rotateScope = sc }, label = { Text(sc) })
+                                    PrismFilterChip(selected = rotateScope == sc, onClick = { rotateScope = sc }, label = sc.replaceFirstChar { it.uppercase() })
                                 }
                             }
                         }
@@ -608,48 +626,48 @@ fun ToolWorkspaceScreen(
                             if (tool.id == "resize-pdf") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf("A4", "A3", "LETTER", "LEGAL").forEach { p ->
-                                        FilterChip(selected = resizePreset == p, onClick = { resizePreset = p }, label = { Text(p) })
+                                        PrismFilterChip(selected = resizePreset == p, onClick = { resizePreset = p }, label = p)
                                     }
                                 }
                             }
-                            Text("Margin: ${cropMarginPt.toInt()} pt", style = MaterialTheme.typography.labelMedium)
-                            Slider(value = cropMarginPt, onValueChange = { cropMarginPt = it }, valueRange = 0f..96f)
+                            Text("Margin: ${cropMarginPt.toInt()} pt", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            Slider(value = cropMarginPt, onValueChange = { cropMarginPt = it }, valueRange = 0f..96f, colors = sliderColors)
                         }
                         "flip-pdf" -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = flipH, onCheckedChange = { flipH = it })
-                                Text("Horizontal mirror")
+                                Checkbox(checked = flipH, onCheckedChange = { flipH = it }, colors = checkColors)
+                                Text("Horizontal mirror", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                                 Spacer(Modifier.width(12.dp))
-                                Checkbox(checked = flipV, onCheckedChange = { flipV = it })
-                                Text("Vertical mirror")
+                                Checkbox(checked = flipV, onCheckedChange = { flipV = it }, colors = checkColors)
+                                Text("Vertical mirror", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                             }
                         }
                         "n-up-pdf" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(2, 4, 6, 9, 16).forEach { n ->
-                                    FilterChip(selected = nUpCount == n, onClick = { nUpCount = n }, label = { Text("${n}-up") })
+                                    PrismFilterChip(selected = nUpCount == n, onClick = { nUpCount = n }, label = "${n}-up")
                                 }
                             }
                         }
                         "pdf-to-excel" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = !exportCsv, onClick = { exportCsv = false }, label = { Text(".XLSX") })
-                                FilterChip(selected = exportCsv, onClick = { exportCsv = true }, label = { Text(".CSV") })
+                                PrismFilterChip(selected = !exportCsv, onClick = { exportCsv = false }, label = ".XLSX")
+                                PrismFilterChip(selected = exportCsv, onClick = { exportCsv = true }, label = ".CSV")
                             }
                         }
                         "html-to-pdf" -> {
-                            OutlinedTextField(htmlMarkup, { htmlMarkup = it }, label = { Text("HTML markup (or choose a file above)") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(htmlMarkup, { htmlMarkup = it }, label = { Text("HTML markup (or choose a file above)") }, colors = fieldColors, minLines = 4, modifier = Modifier.fillMaxWidth())
                         }
                         "pdf-bookmarks" -> {
-                            OutlinedTextField(bookmarkLines, { bookmarkLines = it }, label = { Text("Title:Page (one per line)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(bookmarkLines, { bookmarkLines = it }, label = { Text("Title:Page (one per line)") }, colors = fieldColors, minLines = 3, modifier = Modifier.fillMaxWidth())
                         }
                         "edit-pdf-metadata" -> {
-                            OutlinedTextField(metaTitle, { metaTitle = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(metaAuthor, { metaAuthor = it }, label = { Text("Author") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(metaSubject, { metaSubject = it }, label = { Text("Subject") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(metaTitle, { metaTitle = it }, label = { Text("Title") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(metaAuthor, { metaAuthor = it }, label = { Text("Author") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(metaSubject, { metaSubject = it }, label = { Text("Subject") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         "pdf-forms" -> {
-                            OutlinedTextField(formFieldName, { formFieldName = it }, label = { Text("New text field name") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(formFieldName, { formFieldName = it }, label = { Text("New text field name") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         else -> {
                             Text("Ready to process offline on this device.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
@@ -667,14 +685,18 @@ fun ToolWorkspaceScreen(
             )
 
             if (isRunning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.accent,
+                    trackColor = colors.progressTrack
+                )
             }
 
             errorMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.danger)
+                WorkspaceStatusBanner(message = it, isError = true)
             }
             statusMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.success)
+                WorkspaceStatusBanner(message = it, isError = false)
             }
 
             if (outputFiles.isNotEmpty()) {
@@ -691,7 +713,7 @@ fun ToolWorkspaceScreen(
                                     .clip(PrismShapes.control)
                                     .background(colors.surfaceElevated)
                                     .border(1.dp, colors.hairline, PrismShapes.control)
-                                    .padding(10.dp),
+                                    .padding(start = PrismSpacing.sm, top = PrismSpacing.xs, bottom = PrismSpacing.xs, end = PrismSpacing.fine),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -699,13 +721,13 @@ fun ToolWorkspaceScreen(
                                     Text(FileHelpers.formatBytes(file.length()), style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
                                 }
                                 if (file.extension.lowercase() == "pdf") {
-                                    GlassIconButton(
-                                        icon = Icons.Rounded.OpenInNew,
+                                    PrismIconButton(
+                                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                         contentDescription = "Open in reader",
                                         onClick = { onOpenInReader(file, file.name) }
                                     )
                                 }
-                                GlassIconButton(
+                                PrismIconButton(
                                     icon = Icons.Rounded.Save,
                                     contentDescription = "Save file",
                                     onClick = {
@@ -713,7 +735,7 @@ fun ToolWorkspaceScreen(
                                         saveLauncher.launch(file.name)
                                     }
                                 )
-                                GlassIconButton(
+                                PrismIconButton(
                                     icon = Icons.Rounded.Share,
                                     contentDescription = "Share file",
                                     onClick = {
@@ -732,33 +754,6 @@ fun ToolWorkspaceScreen(
                         }
                     }
                 }
-            }
-        }
-
-        // Floating glass top bar
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = topInset + PrismSpacing.xs, start = PrismSpacing.sm, end = PrismSpacing.sm)
-        ) {
-            GlassTopBarContainer(hazeState = hazeState) {
-                GlassIconButton(
-                    icon = Icons.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = {
-                        activeJob?.cancel()
-                        onClose()
-                    }
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = tool.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
     }

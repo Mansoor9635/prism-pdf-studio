@@ -55,8 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.prismpdf.studio.core.glass.GlassIconButton
 import com.prismpdf.studio.core.glass.PrismPrimaryButton
+import com.prismpdf.studio.ui.components.PrismFilterChip
+import com.prismpdf.studio.ui.components.PrismIconButton
+import com.prismpdf.studio.ui.components.prismTextFieldColors
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
@@ -91,7 +93,7 @@ fun SignaturePadDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PrismSpacing.md),
+                .padding(horizontal = PrismSpacing.screen),
             shape = PrismShapes.dialog,
             color = colors.surfaceElevated,
             tonalElevation = 8.dp
@@ -107,7 +109,7 @@ fun SignaturePadDialog(
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary
                     )
-                    GlassIconButton(
+                    PrismIconButton(
                         icon = Icons.Rounded.Close,
                         contentDescription = "Close signature pad",
                         onClick = onDismiss
@@ -116,18 +118,18 @@ fun SignaturePadDialog(
 
                 Spacer(Modifier.height(PrismSpacing.xs))
                 Row(horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)) {
-                    FilterChip(
+                    PrismFilterChip(
                         selected = mode == 0,
                         onClick = { mode = 0 },
-                        label = { Text("Draw") }
+                        label = "Draw"
                     )
-                    FilterChip(
+                    PrismFilterChip(
                         selected = mode == 1,
                         onClick = { mode = 1 },
-                        label = { Text("Type") }
+                        label = "Type"
                     )
                     Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
                         inkPalette.forEach { hex ->
                             Box(
                                 modifier = Modifier
@@ -237,6 +239,7 @@ fun SignaturePadDialog(
                         onValueChange = { typedName = it },
                         label = { Text("Full name") },
                         singleLine = true,
+                        colors = prismTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(PrismSpacing.xs))
@@ -275,7 +278,7 @@ fun SignaturePadDialog(
                                     .background(colors.surface)
                                     .border(1.dp, colors.hairline, PrismShapes.control)
                                     .clickable { onUseSignature(sig, false) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .padding(horizontal = PrismSpacing.sm, vertical = PrismSpacing.xs),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(

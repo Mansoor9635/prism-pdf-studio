@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prismpdf.studio.core.theme.PrismShapes
+import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
 import com.prismpdf.studio.data.EditOpKind
 import com.prismpdf.studio.data.PdfEditOp
@@ -474,11 +475,10 @@ fun InlineTextFormatBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(10.dp, PrismShapes.pill)
-            .clip(PrismShapes.pill)
+            .clip(PrismShapes.card)
             .background(colors.surfaceElevated)
-            .border(1.dp, colors.hairline, PrismShapes.pill)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .border(1.dp, colors.hairline, PrismShapes.card)
+            .padding(horizontal = PrismSpacing.xs, vertical = PrismSpacing.fine),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
