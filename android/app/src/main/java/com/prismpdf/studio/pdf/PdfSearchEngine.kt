@@ -1,6 +1,7 @@
 package com.prismpdf.studio.pdf
 
 import android.graphics.Bitmap
+import android.util.Log
 import com.prismpdf.studio.data.AnnotationSummary
 import com.prismpdf.studio.data.BookmarkItem
 import com.prismpdf.studio.data.SearchMatch
@@ -287,9 +288,9 @@ object PdfSearchEngine {
         val cacheKey = "${file.absolutePath}|${file.lastModified()}|$pageIndex"
         blockCache[cacheKey]?.let { return@withContext it }
 
-        val extracted = runCatching {
+        fun extractWithDoc(trackColors: Boolean): List<DetectedTextBlock> {
             PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                if (pageIndex !in 0 until doc.numberOfPages) return@use emptyList()
+                if (pageIndex !in 0 until doc.numberOfPages) return emptyList()
                 val page = doc.getPage(pageIndex)
                 val crop = page.cropBox ?: page.mediaBox
                 val media = page.mediaBox
@@ -305,19 +306,23 @@ object PdfSearchEngine {
 
                 val stripper = object : PDFTextStripper() {
                     init {
-                        // Register graphics color state operators so graphicsState.nonStrokingColor is populated!
-                        addOperator(SetNonStrokingColorSpace())
-                        addOperator(SetNonStrokingColor())
-                        addOperator(SetNonStrokingColorN())
-                        addOperator(SetNonStrokingDeviceRGBColor())
-                        addOperator(SetNonStrokingDeviceCMYKColor())
-                        addOperator(SetNonStrokingDeviceGrayColor())
+                        if (trackColors) {
+                            // Register graphics color state operators safely so malformed PDFs never abort extraction.
+                            runCatching { addOperator(SetNonStrokingColorSpace()) }
+                            runCatching { addOperator(SetNonStrokingColor()) }
+                            runCatching { addOperator(SetNonStrokingColorN()) }
+                            runCatching { addOperator(SetNonStrokingDeviceRGBColor()) }
+                            runCatching { addOperator(SetNonStrokingDeviceCMYKColor()) }
+                            runCatching { addOperator(SetNonStrokingDeviceGrayColor()) }
+                        }
                     }
 
                     override fun processTextPosition(text: TextPosition) {
-                        val colorHex = runCatching { pdColorToHex(graphicsState?.nonStrokingColor) }
-                            .getOrDefault(0xFF0F172AL)
-                        colorByPosition[System.identityHashCode(text)] = colorHex
+                        if (trackColors) {
+                            val colorHex = runCatching { pdColorToHex(graphicsState?.nonStrokingColor) }
+                                .getOrDefault(0xFF0F172AL)
+                            colorByPosition[System.identityHashCode(text)] = colorHex
+                        }
                         super.processTextPosition(text)
                     }
 
@@ -417,12 +422,34 @@ object PdfSearchEngine {
                 stripper.startPage = pageIndex + 1
                 stripper.endPage = pageIndex + 1
                 stripper.getText(doc)
-                rawLines
+                return rawLines
             }
-        }.getOrDefault(emptyList())
+        }
 
-        blockCache[cacheKey] = extracted
-        extracted
+        val firstPass = runCatching { extractWithDoc(trackColors = true) }
+            .onFailure { Log.w("PdfSearchEngine", "Color-tracked text extraction failed on p$pageIndex: ${it.message}") }
+        if (firstPass.isSuccess && firstPass.getOrThrow().isNotEmpty()) {
+            val result = firstPass.getOrThrow()
+            blockCache[cacheKey] = result
+            return@withContext result
+        }
+
+        // Retry without custom color operators in case a PDF color space/stream operator broke the first pass.
+        val fallbackPass = if (firstPass.isFailure) {
+            runCatching { extractWithDoc(trackColors = false) }
+                .onFailure { Log.w("PdfSearchEngine", "Fallback text extraction failed on p$pageIndex: ${it.message}") }
+        } else {
+            firstPass
+        }
+
+        if (fallbackPass.isSuccess) {
+            val result = fallbackPass.getOrThrow()
+            // Cache only real successful extractions (never permanently cache failures).
+            blockCache[cacheKey] = result
+            result
+        } else {
+            emptyList()
+        }
     }
 
     /** Computes reliable visual PDF font size in points (handles scaled text matrices cleanly). */

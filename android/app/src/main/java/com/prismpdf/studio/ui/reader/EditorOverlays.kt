@@ -1,10 +1,12 @@
 package com.prismpdf.studio.ui.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -33,7 +34,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,13 +127,19 @@ fun PageEditOverlayCanvas(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f) }
+    val dashEffect = remember(density.density) {
+        val dash = with(density) { 4.dp.toPx() }
+        val gap = with(density) { 3.dp.toPx() }
+        PathEffect.dashPathEffect(floatArrayOf(dash, gap), 0f)
+    }
     val activeAccent = PrismTheme.colors.accent
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
+        val blockStrokePx = 1.dp.toPx()
+        val editStrokePx = 1.2.dp.toPx()
 
         fun pdfPtToSp(pt: Float, pageWidthPt: Float): androidx.compose.ui.unit.TextUnit {
             val px = pt * (w / pageWidthPt.coerceAtLeast(100f))
@@ -137,7 +147,7 @@ fun PageEditOverlayCanvas(
             return (px / (density.density * density.fontScale).coerceAtLeast(0.5f)).coerceIn(4f, 160f).sp
         }
 
-        // 1. Subtle Sejda-style clickable outlines around every detected text span when Edit Text is active
+        // 1. Density-scaled Sejda-style clickable outlines around every detected text span
         if (showTextBlockOutlines) {
             detectedBlocks.forEach { block ->
                 val isCurrentlyEditing = editingReplaceBox?.id == block.id
@@ -147,17 +157,17 @@ fun PageEditOverlayCanvas(
                 val bw = ((block.right - block.left) * w).coerceAtLeast(8f)
                 val bh = ((block.bottom - block.top) * h).coerceAtLeast(8f)
                 drawRoundRect(
-                    color = activeAccent.copy(alpha = 0.06f),
+                    color = activeAccent.copy(alpha = 0.08f),
                     topLeft = Offset(bx - 2f, by - 1f),
                     size = Size(bw + 4f, bh + 2f),
                     cornerRadius = CornerRadius(3f, 3f)
                 )
                 drawRoundRect(
-                    color = activeAccent.copy(alpha = 0.45f),
+                    color = activeAccent.copy(alpha = 0.68f),
                     topLeft = Offset(bx - 2f, by - 1f),
                     size = Size(bw + 4f, bh + 2f),
                     cornerRadius = CornerRadius(3f, 3f),
-                    style = Stroke(width = 1.2f, pathEffect = dashEffect)
+                    style = Stroke(width = blockStrokePx, pathEffect = dashEffect)
                 )
             }
         }
@@ -235,11 +245,11 @@ fun PageEditOverlayCanvas(
                     }
                     if (showTextBlockOutlines) {
                         drawRoundRect(
-                            color = activeAccent.copy(alpha = 0.72f),
+                            color = activeAccent.copy(alpha = 0.80f),
                             topLeft = Offset(left - 2f, top - 1.5f),
                             size = Size(bw + 4f, bh + 3f),
                             cornerRadius = CornerRadius(3f, 3f),
-                            style = Stroke(width = 1.4f, pathEffect = dashEffect)
+                            style = Stroke(width = editStrokePx, pathEffect = dashEffect)
                         )
                     }
                 }
@@ -269,11 +279,11 @@ fun PageEditOverlayCanvas(
                     }
                     if (showTextBlockOutlines && op.kind == EditOpKind.TEXT_ADD) {
                         drawRoundRect(
-                            color = activeAccent.copy(alpha = 0.58f),
+                            color = activeAccent.copy(alpha = 0.72f),
                             topLeft = Offset(left - 2f, top - 1.5f),
                             size = Size(bw + 4f, bh + 3f),
                             cornerRadius = CornerRadius(3f, 3f),
-                            style = Stroke(width = 1.2f, pathEffect = dashEffect)
+                            style = Stroke(width = blockStrokePx, pathEffect = dashEffect)
                         )
                     }
                 }
@@ -433,11 +443,12 @@ fun InlineTextEditorOverlay(
     // 2. Direct on-page live BasicTextField right at the PDF text coordinates
     Box(
         modifier = Modifier
-            .offset { IntOffset((leftPx - 2).coerceAtLeast(0), (drawTopPx - 2).coerceAtLeast(0)) }
-            .widthIn(min = boxMinW, max = boxMaxW)
-            .background(Color(state.bgColorHex).copy(alpha = if (state.isReplace) 0.96f else 0.85f))
-            .border(1.5.dp, activeBorderColor, PrismShapes.fineRadiusCompat())
-            .padding(horizontal = 2.dp, vertical = 1.dp)
+            .offset { IntOffset((leftPx - 3).coerceAtLeast(0), (drawTopPx - 2).coerceAtLeast(0)) }
+            .widthIn(min = boxMinW.coerceAtLeast(72.dp), max = boxMaxW)
+            .shadow(2.dp, PrismShapes.fineRadiusCompat())
+            .background(Color(state.bgColorHex).copy(alpha = if (state.isReplace) 0.98f else 0.94f))
+            .border(2.dp, activeBorderColor, PrismShapes.fineRadiusCompat())
+            .padding(horizontal = 4.dp, vertical = 2.dp)
             .focusRequester(focusRequester)
     ) {
         BasicTextField(
@@ -445,9 +456,19 @@ fun InlineTextEditorOverlay(
             onValueChange = { onChange(state.copy(text = it)) },
             textStyle = textStyle,
             cursorBrush = SolidColor(Color(state.colorHex)),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (state.text.isEmpty()) {
+                        Text(
+                            text = if (state.isReplace) "Empty" else "Type text…",
+                            style = textStyle.copy(color = Color(state.colorHex).copy(alpha = 0.45f))
+                        )
+                    }
+                    innerTextField()
+                }
+            },
             modifier = Modifier
-                .widthIn(min = boxMinW, max = boxMaxW)
-                .padding(bottom = 0.dp)
+                .widthIn(min = boxMinW.coerceAtLeast(64.dp), max = boxMaxW)
                 .let { if (boxMinH > 0.dp) it else it }
         )
     }
@@ -456,8 +477,8 @@ fun InlineTextEditorOverlay(
 private fun PrismShapes.fineRadiusCompat() = androidx.compose.foundation.shape.RoundedCornerShape(3.dp)
 
 /**
- * Compact floating formatting bar anchored cleanly at the top/bottom of the Reader viewport
- * above the keyboard while editing PDF text inline (matching Sejda's font/style toolbar).
+ * Compact non-clipping formatting bar anchored cleanly above the keyboard while editing PDF text inline.
+ * All primary controls fit on one 360dp row; tapping the active color dot expands a swatch strip above.
  */
 @Composable
 fun InlineTextFormatBar(
@@ -470,150 +491,185 @@ fun InlineTextFormatBar(
 ) {
     val colors = PrismTheme.colors
     val families = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono")
-    val palette = listOf(0xFF0F172AL, 0xFFFFFFFFL, 0xFF0A66D6L, 0xFFDC2626L, 0xFF15803DL, 0xFF475569L)
+    val palette = listOf(0xFF0F172AL, 0xFF475569L, 0xFFFFFFFFL, 0xFF0A66D6L, 0xFFDC2626L, 0xFF15803DL, 0xFFEA580CL, 0xFF7C3AEDL)
+    var colorPickerOpen by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(PrismShapes.card)
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.hairline, PrismShapes.card)
-            .padding(horizontal = PrismSpacing.xs, vertical = PrismSpacing.fine),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PrismSpacing.fine)
     ) {
-        // Cancel (pinned left, always visible)
-        Icon(
-            Icons.Rounded.Close,
-            contentDescription = "Cancel text edit",
-            tint = colors.textSecondary,
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onCancel)
-                .padding(5.dp)
-        )
-
-        // Scrollable middle controls (font family, B/I, size, colors, delete)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        AnimatedVisibility(
+            visible = colorPickerOpen,
+            enter = fadeIn(),
+            exit = fadeOut()
         ) {
-            val curFamilyLabel = families.firstOrNull { it.first == state.fontFamily }?.second ?: state.fontDisplayName.take(8)
-            Box(
+            Row(
                 modifier = Modifier
-                    .clip(PrismShapes.control)
-                    .background(colors.accentSubtle)
-                    .clickable {
-                        val idx = families.indexOfFirst { it.first == state.fontFamily }.coerceAtLeast(0)
-                        val next = families[(idx + 1) % families.size]
-                        onChange(state.copy(fontFamily = next.first, fontDisplayName = next.second))
-                    }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .fillMaxWidth()
+                    .clip(PrismShapes.card)
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.hairline, PrismShapes.card)
+                    .padding(horizontal = PrismSpacing.sm, vertical = PrismSpacing.xs),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = curFamilyLabel,
-                    color = colors.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+                palette.forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                            .border(
+                                width = if (state.colorHex == hex) 2.5.dp else 1.dp,
+                                color = if (state.colorHex == hex) colors.accent else colors.textTertiary.copy(alpha = 0.45f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                onChange(state.copy(colorHex = hex))
+                                colorPickerOpen = false
+                            }
+                    )
+                }
             }
-
-            Icon(
-                Icons.Rounded.FormatBold,
-                contentDescription = "Toggle bold",
-                tint = if (state.bold) colors.accent else colors.textPrimary,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (state.bold) colors.accentSubtle else Color.Transparent)
-                    .clickable { onChange(state.copy(bold = !state.bold)) }
-                    .padding(5.dp)
-            )
-            Icon(
-                Icons.Rounded.FormatItalic,
-                contentDescription = "Toggle italic",
-                tint = if (state.italic) colors.accent else colors.textPrimary,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (state.italic) colors.accentSubtle else Color.Transparent)
-                    .clickable { onChange(state.copy(italic = !state.italic)) }
-                    .padding(5.dp)
-            )
-
-            Icon(
-                Icons.Rounded.Remove,
-                contentDescription = "Decrease font size",
-                tint = colors.textPrimary,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable { onChange(state.copy(fontSizePt = (state.fontSizePt - 1f).coerceAtLeast(5f))) }
-                    .padding(4.dp)
-            )
-            Text(
-                text = "${state.fontSizePt.roundToInt()}",
-                color = colors.textPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Icon(
-                Icons.Rounded.Add,
-                contentDescription = "Increase font size",
-                tint = colors.textPrimary,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable { onChange(state.copy(fontSizePt = (state.fontSizePt + 1f).coerceAtMost(96f))) }
-                    .padding(4.dp)
-            )
-
-            Spacer(Modifier.width(4.dp))
-            palette.forEach { hex ->
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(hex))
-                        .border(
-                            width = if (state.colorHex == hex) 2.5.dp else 1.dp,
-                            color = if (state.colorHex == hex) colors.accent else colors.hairline,
-                            shape = CircleShape
-                        )
-                        .clickable { onChange(state.copy(colorHex = hex)) }
-                )
-            }
-
-            Spacer(Modifier.width(2.dp))
-            Icon(
-                Icons.Rounded.DeleteOutline,
-                contentDescription = "Delete text",
-                tint = colors.danger,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onDelete)
-                    .padding(5.dp)
-            )
         }
 
-        // Commit Done button (pinned right, ALWAYS visible without scrolling!)
-        Box(
+        Row(
             modifier = Modifier
-                .clip(PrismShapes.pill)
-                .background(colors.accent)
-                .clickable(onClick = onCommit)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .fillMaxWidth()
+                .clip(PrismShapes.card)
+                .background(colors.surfaceElevated)
+                .border(1.dp, colors.hairline, PrismShapes.card)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(2.dp))
-                Text("Done", color = colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Cancel text edit",
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onCancel)
+                        .padding(4.dp)
+                )
+
+                val curFamilyLabel = families.firstOrNull { it.first == state.fontFamily }?.second ?: state.fontDisplayName.take(6)
+                Box(
+                    modifier = Modifier
+                        .clip(PrismShapes.control)
+                        .background(colors.accentSubtle)
+                        .clickable {
+                            val idx = families.indexOfFirst { it.first == state.fontFamily }.coerceAtLeast(0)
+                            val next = families[(idx + 1) % families.size]
+                            onChange(state.copy(fontFamily = next.first, fontDisplayName = next.second))
+                        }
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = curFamilyLabel,
+                        color = colors.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                Icon(
+                    Icons.Rounded.FormatBold,
+                    contentDescription = "Toggle bold",
+                    tint = if (state.bold) colors.accent else colors.textPrimary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (state.bold) colors.accentSubtle else Color.Transparent)
+                        .clickable { onChange(state.copy(bold = !state.bold)) }
+                        .padding(4.dp)
+                )
+                Icon(
+                    Icons.Rounded.FormatItalic,
+                    contentDescription = "Toggle italic",
+                    tint = if (state.italic) colors.accent else colors.textPrimary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (state.italic) colors.accentSubtle else Color.Transparent)
+                        .clickable { onChange(state.copy(italic = !state.italic)) }
+                        .padding(4.dp)
+                )
+
+                Icon(
+                    Icons.Rounded.Remove,
+                    contentDescription = "Decrease font size",
+                    tint = colors.textPrimary,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable { onChange(state.copy(fontSizePt = (state.fontSizePt - 1f).coerceAtLeast(5f))) }
+                        .padding(3.dp)
+                )
+                Text(
+                    text = "${state.fontSizePt.roundToInt()}",
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = "Increase font size",
+                    tint = colors.textPrimary,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable { onChange(state.copy(fontSizePt = (state.fontSizePt + 1f).coerceAtMost(96f))) }
+                        .padding(3.dp)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (colorPickerOpen) colors.accentSubtle else Color.Transparent)
+                        .clickable { colorPickerOpen = !colorPickerOpen },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(Color(state.colorHex))
+                            .border(1.5.dp, if (colorPickerOpen) colors.accent else colors.textTertiary.copy(alpha = 0.45f), CircleShape)
+                    )
+                }
+
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete text",
+                    tint = colors.danger,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDelete)
+                        .padding(4.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(PrismShapes.pill)
+                    .background(colors.accent)
+                    .clickable(onClick = onCommit)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text("Done", color = colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
