@@ -26,6 +26,8 @@ object PrismSpacing {
     val lg = 24.dp
     val xl = 32.dp
     val minTouchTarget = 48.dp
+    val searchBarHeight = 48.dp
+    val secondaryButtonHeight = 52.dp
     val primaryButtonHeight = 56.dp
     val dockHeight = 64.dp
     val topBarHeight = 56.dp

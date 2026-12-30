@@ -435,7 +435,11 @@ fun PrismCard(
             .background(colors.surface, shape)
             .border(1.dp, colors.hairline, shape)
             .then(clickMod),
-        content = content
+        content = {
+            CompositionLocalProvider(LocalContentColor provides colors.textPrimary) {
+                content()
+            }
+        }
     )
 }
 

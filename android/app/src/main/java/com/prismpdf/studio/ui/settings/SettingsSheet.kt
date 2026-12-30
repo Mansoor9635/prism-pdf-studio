@@ -129,7 +129,7 @@ fun SettingsSheet(
                         onDismiss()
                         onOpenAppearance()
                     }
-                    .padding(PrismSpacing.sm),
+                    .padding(PrismSpacing.md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ToolIconBadge(icon = Icons.Rounded.Palette, size = 44.dp, iconSize = 22.dp)

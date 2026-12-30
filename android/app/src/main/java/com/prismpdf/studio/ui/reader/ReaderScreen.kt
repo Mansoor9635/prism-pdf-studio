@@ -51,7 +51,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -78,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -90,14 +93,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.prismpdf.studio.core.glass.DockActionItem
-import com.prismpdf.studio.core.glass.GlassIconButton
-import com.prismpdf.studio.core.glass.GlassPillDock
-import com.prismpdf.studio.core.glass.GlassTopBarContainer
 import com.prismpdf.studio.core.theme.PrismMotion
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
 import com.prismpdf.studio.core.theme.PrismTheme
+import com.prismpdf.studio.ui.components.PrismIconButton
+import com.prismpdf.studio.ui.components.ReaderDocumentInfoDialog
+import com.prismpdf.studio.ui.components.SaveStatusIndicator
+import com.prismpdf.studio.ui.components.WorkspaceBottomBar
+import com.prismpdf.studio.ui.components.WorkspaceHeader
+import com.prismpdf.studio.ui.components.WorkspaceSaveState
+import com.prismpdf.studio.ui.components.WorkspaceSearchBar
+import com.prismpdf.studio.ui.components.WorkspaceToolAction
+import com.prismpdf.studio.ui.components.prismTextFieldColors
 import com.prismpdf.studio.core.util.FileHelpers
 import com.prismpdf.studio.data.AnnotationSummary
 import com.prismpdf.studio.data.BookmarkItem
@@ -113,8 +121,6 @@ import com.prismpdf.studio.pdf.PdfBoxEngine
 import com.prismpdf.studio.pdf.PdfRenderEngine
 import com.prismpdf.studio.pdf.PdfSearchEngine
 import com.prismpdf.studio.ui.signature.SignaturePadDialog
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
@@ -124,7 +130,8 @@ enum class DockMode {
     NONE,
     ANNOTATE,
     EDIT,
-    PAGES
+    PAGES,
+    SIGN
 }
 
 enum class ActiveTool {
@@ -177,7 +184,6 @@ fun ReaderScreen(
     val caps = PrismTheme.glass
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val hazeState = rememberHazeState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val docKey = sourceUriString.ifBlank { sourceFile.absolutePath }
@@ -201,6 +207,13 @@ fun ReaderScreen(
     var activeTool by remember { mutableStateOf(if (startInTextEditMode) ActiveTool.TEXT_EDIT else ActiveTool.VIEW) }
     var inkColor by remember { mutableLongStateOf(0xFF0A66D6L) }
     var highlightColor by remember { mutableLongStateOf(0xFFFFEB3BL) }
+    var strokeWidthPt by remember { mutableFloatStateOf(2.8f) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDocInfo by remember { mutableStateOf(false) }
+    var searchBarOpen by remember { mutableStateOf(false) }
+    var activeSearchIdx by remember { mutableIntStateOf(0) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var showPageBadge by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -219,6 +232,7 @@ fun ReaderScreen(
 
     fun persistJournal() {
         hasUnsavedEdits = editOps.isNotEmpty()
+        if (hasUnsavedEdits) saveFailed = false
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             if (editOps.isEmpty()) {
                 editJournal.clear(docKey)
@@ -351,6 +365,7 @@ fun ReaderScreen(
         if (destUri != null) {
             scope.launch {
                 isSaving = true
+                saveFailed = false
                 runCatching {
                     val out = File(FileHelpers.outputDir(context), "edited_${FileHelpers.sanitizeFilename(displayName)}")
                     if (editOps.isNotEmpty()) {
@@ -364,6 +379,7 @@ fun ReaderScreen(
                     savedFlash = true
                     snackbarHostState.showSnackbar("Saved to device successfully.")
                 }.onFailure {
+                    saveFailed = true
                     snackbarHostState.showSnackbar("Save failed: ${it.message}")
                 }
                 isSaving = false
@@ -415,17 +431,23 @@ fun ReaderScreen(
         engine?.prefetch(currentPage, targetWidthPx = 1080)
     }
 
-    // Auto-hide chrome smoothly when scrolling while in VIEW mode
+    // Auto-hide chrome smoothly when scrolling while in VIEW mode; show contextual page pill
     LaunchedEffect(listState.isScrollInProgress, activeTool) {
-        if (listState.isScrollInProgress && activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE) {
-            chromeVisible = false
+        if (listState.isScrollInProgress) {
+            showPageBadge = true
+            if (activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE && !searchBarOpen) {
+                chromeVisible = false
+            }
+        } else if (showPageBadge) {
+            kotlinx.coroutines.delay(1400L)
+            showPageBadge = false
         }
     }
 
     var backProgress by remember { mutableFloatStateOf(0f) }
 
-    // Predictive back: commit/dismiss inline editor & tool mode first, animate swipe-back when exiting Reader
-    val exitingReader = inlineEditor == null && !showSheet && activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE
+    // Predictive back: dismiss inline search/editor/sheets/modes first, animate swipe-back when exiting Reader
+    val exitingReader = inlineEditor == null && !showSheet && !searchBarOpen && activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE
     PredictiveBackHandler(enabled = true) { progress ->
         try {
             progress.collect { event ->
@@ -434,6 +456,7 @@ fun ReaderScreen(
             backProgress = 0f
             when {
                 inlineEditor != null -> commitInlineEditor()
+                searchBarOpen -> searchBarOpen = false
                 showSheet -> showSheet = false
                 activeTool != ActiveTool.VIEW -> {
                     activeTool = ActiveTool.VIEW
@@ -548,41 +571,248 @@ fun ReaderScreen(
             }
         }
 
-        // Main reader viewport
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            val density = LocalDensity.current
-            val viewportWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceIn(360, 1800)
+        // Main reader workspace (integrated header -> edge-to-edge PDF canvas -> integrated bottom bar)
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            val saveStateEnum = when {
+                isSaving -> WorkspaceSaveState.SAVING
+                saveFailed -> WorkspaceSaveState.FAILED
+                hasUnsavedEdits -> WorkspaceSaveState.UNSAVED
+                else -> WorkspaceSaveState.SAVED
+            }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(hazeState)
-                    .pointerInput(activeTool) {
-                        if (activeTool == ActiveTool.VIEW) {
-                            detectTransformGestures { centroid, pan, zoom, _ ->
-                                zoomAnimJob?.cancel()
-                                val prevScale = zoomScale
-                                val nextScale = (prevScale * zoom).coerceIn(1f, 4f)
-                                val ratio = nextScale / prevScale.coerceAtLeast(0.01f)
-                                zoomScale = nextScale
-                                panOffset = if (nextScale <= 1.02f) {
-                                    Offset.Zero
-                                } else {
-                                    val center = Offset(size.width / 2f, size.height / 2f)
-                                    val focalOffset = centroid - center
-                                    val anchoredX = (panOffset.x - focalOffset.x) * ratio + focalOffset.x + pan.x
-                                    val anchoredY = (panOffset.y - focalOffset.y) * ratio + focalOffset.y + pan.y
-                                    val maxX = (size.width * (nextScale - 1f)) / 2f
-                                    val maxY = (size.height * (nextScale - 1f)) / 2f
-                                    Offset(
-                                        anchoredX.coerceIn(-maxX, maxX),
-                                        anchoredY.coerceIn(-maxY, maxY)
+            // Compact Integrated Header (or inline Search Bar when searching)
+            AnimatedVisibility(
+                visible = chromeVisible || searchBarOpen,
+                enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)),
+                exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit))
+            ) {
+                if (searchBarOpen) {
+                    val matchLbl = when {
+                        isSearching -> ""
+                        searchQuery.isBlank() -> ""
+                        searchResults.isEmpty() -> "0/0"
+                        else -> "${activeSearchIdx + 1}/${searchResults.size}"
+                    }
+                    WorkspaceSearchBar(
+                        query = searchQuery,
+                        matchLabel = matchLbl,
+                        isSearching = isSearching,
+                        canNavigateHits = searchResults.isNotEmpty(),
+                        onQueryChange = { q ->
+                            searchQuery = q
+                            searchJob?.cancel()
+                            if (q.isBlank()) {
+                                searchResults = emptyList()
+                                activeSearchIdx = 0
+                            }
+                        },
+                        onExecuteSearch = {
+                            if (searchQuery.isNotBlank()) {
+                                searchJob?.cancel()
+                                isSearching = true
+                                searchJob = scope.launch {
+                                    searchResults = runCatching {
+                                        PdfSearchEngine.search(activeFile, searchQuery, activePassword)
+                                    }.getOrDefault(emptyList())
+                                    activeSearchIdx = 0
+                                    isSearching = false
+                                    searchResults.firstOrNull()?.let { hit ->
+                                        if (caps.reducedMotion) listState.scrollToItem(hit.pageIndex)
+                                        else listState.animateScrollToItem(hit.pageIndex)
+                                    }
+                                }
+                            }
+                        },
+                        onPrevHit = {
+                            if (searchResults.isNotEmpty()) {
+                                activeSearchIdx = if (activeSearchIdx > 0) activeSearchIdx - 1 else searchResults.lastIndex
+                                val hit = searchResults[activeSearchIdx]
+                                scope.launch {
+                                    if (caps.reducedMotion) listState.scrollToItem(hit.pageIndex)
+                                    else listState.animateScrollToItem(hit.pageIndex)
+                                }
+                            }
+                        },
+                        onNextHit = {
+                            if (searchResults.isNotEmpty()) {
+                                activeSearchIdx = (activeSearchIdx + 1) % searchResults.size
+                                val hit = searchResults[activeSearchIdx]
+                                scope.launch {
+                                    if (caps.reducedMotion) listState.scrollToItem(hit.pageIndex)
+                                    else listState.animateScrollToItem(hit.pageIndex)
+                                }
+                            }
+                        },
+                        onClose = { searchBarOpen = false }
+                    )
+                } else {
+                    WorkspaceHeader(
+                        title = displayName,
+                        subtitle = if (pageCount > 0) "Page ${currentPage + 1} of $pageCount" else "Opening…",
+                        onBack = onClose,
+                        backContentDescription = "Back to Home",
+                        onTitleClick = { showDocInfo = true },
+                        leadingStatusBadge = {
+                            SaveStatusIndicator(state = saveStateEnum)
+                        }
+                    ) {
+                        PrismIconButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search document",
+                            onClick = { searchBarOpen = true }
+                        )
+                        PrismIconButton(
+                            icon = Icons.Rounded.GridView,
+                            contentDescription = "Pages and bookmarks",
+                            onClick = {
+                                sheetTab = ReaderSheetTab.THUMBNAILS
+                                if (isTabletWidth) showTabletPanel = !showTabletPanel else showSheet = true
+                            }
+                        )
+                        if (hasUnsavedEdits || isSaving || savedFlash) {
+                            AnimatedContent(
+                                targetState = when {
+                                    isSaving -> 1
+                                    savedFlash -> 2
+                                    else -> 0
+                                },
+                                transitionSpec = {
+                                    if (caps.reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    else (fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = 0.78f)) togetherWith
+                                        (fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)) + scaleOut(tween(PrismMotion.DirectMs), targetScale = 0.85f))
+                                },
+                                label = "saveStateMorph"
+                            ) { saveState ->
+                                when (saveState) {
+                                    1 -> Box(modifier = Modifier.size(PrismSpacing.minTouchTarget), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+                                    }
+                                    2 -> PrismIconButton(
+                                        icon = Icons.Rounded.Check,
+                                        contentDescription = "Saved",
+                                        enabled = false,
+                                        tint = colors.success,
+                                        onClick = {}
+                                    )
+                                    else -> PrismIconButton(
+                                        icon = Icons.Rounded.Save,
+                                        contentDescription = "Save PDF",
+                                        enabled = pageCount > 0,
+                                        tint = colors.accent,
+                                        onClick = { saveAsLauncher.launch(displayName.ifBlank { "edited.pdf" }) }
+                                    )
+                                }
+                            }
+                        }
+                        Box {
+                            PrismIconButton(
+                                icon = Icons.Rounded.MoreVert,
+                                contentDescription = "Document options",
+                                onClick = { showOverflowMenu = true }
+                            )
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = colors.surfaceElevated
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Document info", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null, tint = colors.textSecondary) },
+                                    onClick = { showOverflowMenu = false; showDocInfo = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Fit width (100%)", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.FitScreen, contentDescription = null, tint = colors.textSecondary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        zoomScale = 1f
+                                        panOffset = Offset.Zero
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Immersive reading", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Fullscreen, contentDescription = null, tint = colors.textSecondary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        chromeVisible = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save a copy…", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.SaveAs, contentDescription = null, tint = colors.textSecondary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        saveAsLauncher.launch(displayName.ifBlank { "edited.pdf" })
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share PDF", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.textSecondary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        scope.launch {
+                                            val shareTarget = if (editOps.isNotEmpty()) {
+                                                val out = File(FileHelpers.outputDir(context), FileHelpers.sanitizeFilename(displayName))
+                                                runCatching { PdfBoxEngine.applyEdits(activeFile, out, editOps.toList(), activePassword) }.getOrDefault(activeFile)
+                                            } else activeFile
+                                            FileHelpers.shareFile(context, shareTarget)
+                                        }
+                                    }
+                                )
+                                if (editOps.isNotEmpty()) {
+                                    HorizontalDivider(color = colors.hairline)
+                                    DropdownMenuItem(
+                                        text = { Text("Undo last edit", color = colors.textPrimary) },
+                                        leadingIcon = { Icon(Icons.Rounded.Undo, contentDescription = null, tint = colors.textSecondary) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (editOps.isNotEmpty()) {
+                                                redoStack.add(editOps.removeAt(editOps.lastIndex))
+                                                persistJournal()
+                                            }
+                                        }
                                     )
                                 }
                             }
                         }
                     }
-            ) {
+                }
+            }
+
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val density = LocalDensity.current
+                val viewportWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceIn(360, 1800)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.readerCanvas)
+                        .pointerInput(activeTool) {
+                            if (activeTool == ActiveTool.VIEW) {
+                                detectTransformGestures { centroid, pan, zoom, _ ->
+                                    zoomAnimJob?.cancel()
+                                    val prevScale = zoomScale
+                                    val nextScale = (prevScale * zoom).coerceIn(1f, 4f)
+                                    val ratio = nextScale / prevScale.coerceAtLeast(0.01f)
+                                    zoomScale = nextScale
+                                    panOffset = if (nextScale <= 1.02f) {
+                                        Offset.Zero
+                                    } else {
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val focalOffset = centroid - center
+                                        val anchoredX = (panOffset.x - focalOffset.x) * ratio + focalOffset.x + pan.x
+                                        val anchoredY = (panOffset.y - focalOffset.y) * ratio + focalOffset.y + pan.y
+                                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                                        val maxY = (size.height * (nextScale - 1f)) / 2f
+                                        Offset(
+                                            anchoredX.coerceIn(-maxX, maxX),
+                                            anchoredY.coerceIn(-maxY, maxY)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                ) {
                 when {
                     isLoading -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -614,12 +844,12 @@ fun ReaderScreen(
                             state = listState,
                             userScrollEnabled = zoomScale <= 1.05f && activeTool != ActiveTool.INK,
                             contentPadding = PaddingValues(
-                                top = topInset + 72.dp,
-                                bottom = bottomInset + 104.dp,
-                                start = 12.dp,
-                                end = 12.dp
+                                top = 6.dp,
+                                bottom = if (inlineEditor != null) 88.dp else 12.dp,
+                                start = 4.dp,
+                                end = 4.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
@@ -941,7 +1171,7 @@ fun ReaderScreen(
                                                     kind = EditOpKind.INK,
                                                     points = activeInkPoints,
                                                     colorHex = inkColor,
-                                                    strokeWidth = 2.8f
+                                                    strokeWidth = strokeWidthPt
                                                 )
                                             )
                                         }
@@ -953,190 +1183,120 @@ fun ReaderScreen(
                         }
                     }
                 }
-            }
 
-            // Subtle top scrim so scrolled PDF text never clashes with system status bar icons
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(topInset + 16.dp)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colors = listOf(colors.readerCanvas.copy(alpha = 0.90f), colors.readerCanvas.copy(alpha = 0f))
-                        )
-                    )
-            )
-
-            // Floating glass Top Bar (auto-hides on read/scroll)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = chromeVisible,
-                enter = if (caps.reducedMotion) fadeIn() else slideInVertically(PrismMotion.fluidSpring()) { -it } + fadeIn(),
-                exit = if (caps.reducedMotion) fadeOut() else slideOutVertically(PrismMotion.fluidSpring()) { -it } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset + PrismSpacing.xs, start = PrismSpacing.sm, end = PrismSpacing.sm)
-            ) {
-                GlassTopBarContainer(hazeState = hazeState) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.ArrowBack,
-                        contentDescription = "Back to Home",
-                        onClick = onClose
-                    )
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                // Contextual subtle page indicator (appears while scrolling rather than permanently using space)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showPageBadge && pageCount > 0,
+                    enter = fadeIn(tween(if (caps.reducedMotion) 0 else PrismMotion.FastMs)),
+                    exit = fadeOut(tween(if (caps.reducedMotion) 0 else PrismMotion.StandardMs)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = PrismSpacing.xs, end = PrismSpacing.xs)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(PrismShapes.pill)
+                            .background(colors.surfaceElevated.copy(alpha = 0.94f))
+                            .border(1.dp, colors.hairline, PrismShapes.pill)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
                         Text(
-                            text = displayName + if (hasUnsavedEdits) " •" else "",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (pageCount > 0) "Page ${currentPage + 1} of $pageCount" else "Loading...",
+                            text = "${currentPage + 1} / $pageCount",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary
+                            color = colors.textPrimary
                         )
-                    }
-                    if (editOps.isNotEmpty() || redoStack.isNotEmpty()) {
-                        GlassIconButton(
-                            icon = Icons.Rounded.Undo,
-                            contentDescription = "Undo edit",
-                            enabled = editOps.isNotEmpty(),
-                            onClick = {
-                                if (editOps.isNotEmpty()) {
-                                    val last = editOps.removeAt(editOps.lastIndex)
-                                    redoStack.add(last)
-                                    persistJournal()
-                                }
-                            }
-                        )
-                    }
-                    GlassIconButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search document",
-                        onClick = {
-                            sheetTab = ReaderSheetTab.SEARCH
-                            if (isTabletWidth) showTabletPanel = true else showSheet = true
-                        }
-                    )
-                    GlassIconButton(
-                        icon = Icons.Rounded.GridView,
-                        contentDescription = "Pages and bookmarks",
-                        onClick = {
-                            sheetTab = ReaderSheetTab.THUMBNAILS
-                            if (isTabletWidth) showTabletPanel = !showTabletPanel else showSheet = true
-                        }
-                    )
-                    // Signature Motion #1: Save-State Transformation (idle -> spinning progress -> crisp check -> quiet)
-                    AnimatedContent(
-                        targetState = when {
-                            isSaving -> 1
-                            savedFlash -> 2
-                            else -> 0
-                        },
-                        transitionSpec = {
-                            if (caps.reducedMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                (fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = 0.78f)) togetherWith
-                                    (fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)) + scaleOut(tween(PrismMotion.DirectMs), targetScale = 0.85f))
-                            }
-                        },
-                        label = "saveStateMorph"
-                    ) { saveState ->
-                        when (saveState) {
-                            1 -> Box(
-                                modifier = Modifier.size(PrismSpacing.minTouchTarget),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = colors.accent
-                                )
-                            }
-                            2 -> GlassIconButton(
-                                icon = Icons.Rounded.Check,
-                                contentDescription = "Saved",
-                                enabled = false,
-                                tint = colors.success,
-                                onClick = {}
-                            )
-                            else -> GlassIconButton(
-                                icon = Icons.Rounded.Save,
-                                contentDescription = "Save PDF",
-                                enabled = pageCount > 0,
-                                tint = if (hasUnsavedEdits) colors.accent else null,
-                                onClick = { saveAsLauncher.launch(displayName.ifBlank { "edited.pdf" }) }
-                            )
-                        }
                     }
                 }
+
+                // Active tool subtle hint pill (hidden while live inline formatting bar is open)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeTool != ActiveTool.VIEW && inlineEditor == null,
+                    enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = PrismMotion.PopScale),
+                    exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = PrismSpacing.xs)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(PrismShapes.pill)
+                            .background(colors.accentContainer)
+                            .border(1.dp, colors.accentBorder, PrismShapes.pill)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = when (activeTool) {
+                                ActiveTool.TEXT_EDIT -> "Tap existing text to edit inline"
+                                ActiveTool.INK -> "Draw directly on the page"
+                                else -> "${activeTool.name.replace('_', ' ')} — tap page to place"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onAccentContainer
+                        )
+                    }
+                }
+
+                // Sejda-style floating font / style / color toolbar positioned cleanly above the keyboard
+                inlineEditor?.let { liveState ->
+                    InlineTextFormatBar(
+                        state = liveState,
+                        onChange = { inlineEditor = it },
+                        onCommit = { commitInlineEditor() },
+                        onDelete = { deleteInlineEditorTarget() },
+                        onCancel = { inlineEditor = null },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .imePadding()
+                            .padding(bottom = 8.dp, start = PrismSpacing.xs, end = PrismSpacing.xs)
+                    )
+                }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                )
+            }
             }
 
-            // Floating Morphing Bottom Dock (Annotate, Edit, Pages, Sign, Share)
+            // Compact, Integrated Bottom Action Bar matching MainShell's NavigationBar
             androidx.compose.animation.AnimatedVisibility(
                 visible = chromeVisible && pageCount > 0 && inlineEditor == null,
-                enter = if (caps.reducedMotion) fadeIn() else slideInVertically(PrismMotion.fluidSpring()) { it } + fadeIn(),
-                exit = if (caps.reducedMotion) fadeOut() else slideOutVertically(PrismMotion.fluidSpring()) { it } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomInset + PrismSpacing.sm, start = PrismSpacing.sm, end = PrismSpacing.sm)
+                enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)),
+                exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit))
             ) {
-                GlassPillDock(hazeState = hazeState) {
+                WorkspaceBottomBar {
                     AnimatedContent(
                         targetState = dockMode,
                         transitionSpec = {
-                            if (caps.reducedMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                fadeIn(tween(PrismMotion.StandardMs, easing = PrismMotion.EaseEnter)) togetherWith
-                                    fadeOut(tween(PrismMotion.FastMs, easing = PrismMotion.EaseExit))
-                            }
+                            if (caps.reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else fadeIn(tween(PrismMotion.StandardMs, easing = PrismMotion.EaseEnter)) togetherWith
+                                fadeOut(tween(PrismMotion.FastMs, easing = PrismMotion.EaseExit))
                         },
-                        label = "morphDock"
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "workspaceContextualToolbar"
                     ) { mode ->
                         when (mode) {
                             DockMode.NONE -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    DockActionItem(
-                                        icon = Icons.Rounded.Draw,
-                                        label = "Annotate",
-                                        selected = false,
-                                        onClick = { dockMode = DockMode.ANNOTATE }
-                                    )
-                                    DockActionItem(
-                                        icon = Icons.Rounded.Edit,
-                                        label = "Edit",
-                                        selected = false,
-                                        onClick = { dockMode = DockMode.EDIT }
-                                    )
-                                    DockActionItem(
-                                        icon = Icons.Rounded.Layers,
-                                        label = "Pages",
-                                        selected = false,
-                                        onClick = {
-                                            sheetTab = ReaderSheetTab.THUMBNAILS
-                                            if (isTabletWidth) showTabletPanel = true else showSheet = true
-                                        }
-                                    )
-                                    DockActionItem(
-                                        icon = Icons.Rounded.HistoryEdu,
-                                        label = "Sign",
-                                        selected = false,
-                                        onClick = { showSignatureDialog = true }
-                                    )
-                                    DockActionItem(
-                                        icon = Icons.Rounded.Share,
-                                        label = "Share",
-                                        selected = false,
-                                        onClick = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    WorkspaceToolAction(Icons.Rounded.Draw, "Annotate", false, { dockMode = DockMode.ANNOTATE })
+                                    WorkspaceToolAction(Icons.Rounded.Edit, "Edit", false, { dockMode = DockMode.EDIT })
+                                    WorkspaceToolAction(Icons.Rounded.Layers, "Pages", false, { dockMode = DockMode.PAGES })
+                                    WorkspaceToolAction(Icons.Rounded.HistoryEdu, "Sign", false, { dockMode = DockMode.SIGN })
+                                    WorkspaceToolAction(
+                                        Icons.Rounded.Share,
+                                        "Share",
+                                        false,
+                                        {
                                             scope.launch {
                                                 val shareTarget = if (editOps.isNotEmpty()) {
                                                     val out = File(FileHelpers.outputDir(context), FileHelpers.sanitizeFilename(displayName))
-                                                    runCatching {
-                                                        PdfBoxEngine.applyEdits(activeFile, out, editOps.toList(), activePassword)
-                                                    }.getOrDefault(activeFile)
+                                                    runCatching { PdfBoxEngine.applyEdits(activeFile, out, editOps.toList(), activePassword) }.getOrDefault(activeFile)
                                                 } else activeFile
                                                 FileHelpers.shareFile(context, shareTarget)
                                             }
@@ -1147,34 +1307,34 @@ fun ReaderScreen(
 
                             DockMode.ANNOTATE -> {
                                 LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = PrismSpacing.xs),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(PrismSpacing.fine)
                                 ) {
                                     item {
-                                        GlassIconButton(
-                                            icon = Icons.Rounded.Close,
-                                            contentDescription = "Exit annotate mode",
+                                        PrismIconButton(Icons.Rounded.Close, "Back to workspace", { activeTool = ActiveTool.VIEW; dockMode = DockMode.NONE })
+                                    }
+                                    item { WorkspaceToolAction(Icons.Rounded.Gesture, "Pen", activeTool == ActiveTool.INK, { activeTool = ActiveTool.INK }, echoColor = Color(inkColor)) }
+                                    item { WorkspaceToolAction(Icons.Rounded.Highlight, "Highlight", activeTool == ActiveTool.HIGHLIGHT, { activeTool = ActiveTool.HIGHLIGHT }, echoColor = Color(highlightColor)) }
+                                    item { WorkspaceToolAction(Icons.Rounded.FormatUnderlined, "Underline", activeTool == ActiveTool.UNDERLINE, { activeTool = ActiveTool.UNDERLINE }, echoColor = Color(inkColor)) }
+                                    item { WorkspaceToolAction(Icons.Rounded.StrikethroughS, "Strike", activeTool == ActiveTool.STRIKEOUT, { activeTool = ActiveTool.STRIKEOUT }, echoColor = Color(inkColor)) }
+                                    item {
+                                        WorkspaceToolAction(
+                                            Icons.Rounded.AutoFixOff,
+                                            "Eraser",
+                                            false,
+                                            enabled = editOps.any { it.kind in setOf(EditOpKind.INK, EditOpKind.HIGHLIGHT, EditOpKind.UNDERLINE, EditOpKind.STRIKEOUT, EditOpKind.NOTE) },
                                             onClick = {
-                                                activeTool = ActiveTool.VIEW
-                                                dockMode = DockMode.NONE
+                                                val idx = editOps.indexOfLast { it.kind in setOf(EditOpKind.INK, EditOpKind.HIGHLIGHT, EditOpKind.UNDERLINE, EditOpKind.STRIKEOUT, EditOpKind.NOTE) }
+                                                if (idx >= 0) {
+                                                    redoStack.add(editOps.removeAt(idx))
+                                                    persistJournal()
+                                                }
                                             }
                                         )
                                     }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Highlight, "Highlight", activeTool == ActiveTool.HIGHLIGHT, { activeTool = ActiveTool.HIGHLIGHT }, echoColor = Color(highlightColor))
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.FormatUnderlined, "Underline", activeTool == ActiveTool.UNDERLINE, { activeTool = ActiveTool.UNDERLINE }, echoColor = Color(inkColor))
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.StrikethroughS, "Strike", activeTool == ActiveTool.STRIKEOUT, { activeTool = ActiveTool.STRIKEOUT }, echoColor = Color(inkColor))
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Gesture, "Ink", activeTool == ActiveTool.INK, { activeTool = ActiveTool.INK }, echoColor = Color(inkColor))
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Comment, "Note", activeTool == ActiveTool.NOTE, { activeTool = ActiveTool.NOTE })
-                                    }
+                                    item { WorkspaceToolAction(Icons.Rounded.Comment, "Comment", activeTool == ActiveTool.NOTE, { activeTool = ActiveTool.NOTE }) }
                                     item {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 6.dp),
@@ -1184,12 +1344,12 @@ fun ReaderScreen(
                                             listOf(0xFF0A66D6L, 0xFFDC2626L, 0xFF15803DL, 0xFF0F172AL).forEach { hex ->
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(22.dp)
+                                                        .size(24.dp)
                                                         .clip(CircleShape)
                                                         .background(Color(hex))
                                                         .border(
-                                                            width = if (inkColor == hex) 2.dp else 1.dp,
-                                                            color = if (inkColor == hex) colors.textPrimary else Color.Transparent,
+                                                            width = if (inkColor == hex) 2.5.dp else 1.dp,
+                                                            color = if (inkColor == hex) colors.accent else colors.hairline,
                                                             shape = CircleShape
                                                         )
                                                         .clickable { inkColor = hex }
@@ -1197,103 +1357,134 @@ fun ReaderScreen(
                                             }
                                         }
                                     }
+                                    item {
+                                        val nextW = when {
+                                            strokeWidthPt < 2.2f -> 2.8f
+                                            strokeWidthPt < 4.0f -> 5.0f
+                                            else -> 1.6f
+                                        }
+                                        val wLbl = when {
+                                            strokeWidthPt < 2.2f -> "Thin"
+                                            strokeWidthPt < 4.0f -> "Med"
+                                            else -> "Bold"
+                                        }
+                                        WorkspaceToolAction(Icons.Rounded.LineWeight, wLbl, false, { strokeWidthPt = nextW })
+                                    }
+                                    item {
+                                        WorkspaceToolAction(Icons.Rounded.Undo, "Undo", false, enabled = editOps.isNotEmpty(), onClick = {
+                                            if (editOps.isNotEmpty()) { redoStack.add(editOps.removeAt(editOps.lastIndex)); persistJournal() }
+                                        })
+                                    }
+                                    item {
+                                        WorkspaceToolAction(Icons.Rounded.Redo, "Redo", false, enabled = redoStack.isNotEmpty(), onClick = {
+                                            if (redoStack.isNotEmpty()) { editOps.add(redoStack.removeAt(redoStack.lastIndex)); persistJournal() }
+                                        })
+                                    }
                                 }
                             }
 
                             DockMode.EDIT -> {
                                 LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = PrismSpacing.xs),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(PrismSpacing.fine)
                                 ) {
+                                    item { PrismIconButton(Icons.Rounded.Close, "Back to workspace", { activeTool = ActiveTool.VIEW; dockMode = DockMode.NONE }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.TextFields, "Edit text", activeTool == ActiveTool.TEXT_EDIT, { activeTool = ActiveTool.TEXT_EDIT }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.Title, "Add text", activeTool == ActiveTool.TEXT_ADD, { activeTool = ActiveTool.TEXT_ADD }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.AutoFixNormal, "Whiteout", activeTool == ActiveTool.WHITEOUT, { activeTool = ActiveTool.WHITEOUT }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.CropSquare, "Rect", activeTool == ActiveTool.RECT, { activeTool = ActiveTool.RECT }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.Circle, "Ellipse", activeTool == ActiveTool.ELLIPSE, { activeTool = ActiveTool.ELLIPSE }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.NorthEast, "Arrow", activeTool == ActiveTool.ARROW, { activeTool = ActiveTool.ARROW }) }
+                                    item { WorkspaceToolAction(Icons.Rounded.Verified, "Stamp", activeTool == ActiveTool.STAMP, { activeTool = ActiveTool.STAMP }) }
                                     item {
-                                        GlassIconButton(
-                                            icon = Icons.Rounded.Close,
-                                            contentDescription = "Exit edit mode",
-                                            onClick = {
-                                                activeTool = ActiveTool.VIEW
-                                                dockMode = DockMode.NONE
-                                            }
-                                        )
+                                        WorkspaceToolAction(Icons.Rounded.Undo, "Undo", false, enabled = editOps.isNotEmpty(), onClick = {
+                                            if (editOps.isNotEmpty()) { redoStack.add(editOps.removeAt(editOps.lastIndex)); persistJournal() }
+                                        })
                                     }
                                     item {
-                                        DockActionItem(Icons.Rounded.TextFields, "Edit Text", activeTool == ActiveTool.TEXT_EDIT, { activeTool = ActiveTool.TEXT_EDIT })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Title, "Add Text", activeTool == ActiveTool.TEXT_ADD, { activeTool = ActiveTool.TEXT_ADD })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.AutoFixNormal, "Whiteout", activeTool == ActiveTool.WHITEOUT, { activeTool = ActiveTool.WHITEOUT })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.CropSquare, "Rect", activeTool == ActiveTool.RECT, { activeTool = ActiveTool.RECT })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Circle, "Ellipse", activeTool == ActiveTool.ELLIPSE, { activeTool = ActiveTool.ELLIPSE })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.NorthEast, "Arrow", activeTool == ActiveTool.ARROW, { activeTool = ActiveTool.ARROW })
-                                    }
-                                    item {
-                                        DockActionItem(Icons.Rounded.Verified, "Stamp", activeTool == ActiveTool.STAMP, { activeTool = ActiveTool.STAMP })
+                                        WorkspaceToolAction(Icons.Rounded.Redo, "Redo", false, enabled = redoStack.isNotEmpty(), onClick = {
+                                            if (redoStack.isNotEmpty()) { editOps.add(redoStack.removeAt(redoStack.lastIndex)); persistJournal() }
+                                        })
                                     }
                                 }
                             }
 
-                            DockMode.PAGES -> Unit
+                            DockMode.PAGES -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    PrismIconButton(Icons.Rounded.Close, "Back to workspace", { dockMode = DockMode.NONE })
+                                    WorkspaceToolAction(Icons.Rounded.GridView, "Thumbnails", false, {
+                                        sheetTab = ReaderSheetTab.THUMBNAILS
+                                        if (isTabletWidth) showTabletPanel = true else showSheet = true
+                                    })
+                                    WorkspaceToolAction(Icons.Rounded.RotateRight, "Rotate", false, enabled = pageCount > 0, onClick = {
+                                        scope.launch {
+                                            val out = File(FileHelpers.tempWorkDir(context), "rot_${System.currentTimeMillis()}.pdf")
+                                            runCatching {
+                                                PdfBoxEngine.rotatePages(activeFile, 90, "selected", setOf(currentPage), out)
+                                                activeFile = out
+                                                onDocumentReplaced(out, displayName)
+                                                snackbarHostState.showSnackbar("Rotated page ${currentPage + 1} by 90°.")
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar("Rotate failed: ${it.message}")
+                                            }
+                                        }
+                                    })
+                                    WorkspaceToolAction(Icons.Rounded.DeleteOutline, "Delete", false, enabled = pageCount > 1, onClick = {
+                                        scope.launch {
+                                            val out = File(FileHelpers.tempWorkDir(context), "del_${System.currentTimeMillis()}.pdf")
+                                            runCatching {
+                                                PdfBoxEngine.deletePages(activeFile, setOf(currentPage), out)
+                                                activeFile = out
+                                                onDocumentReplaced(out, displayName)
+                                                snackbarHostState.showSnackbar("Deleted page ${currentPage + 1}.")
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar("Delete failed: ${it.message}")
+                                            }
+                                        }
+                                    })
+                                }
+                            }
+
+                            DockMode.SIGN -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    PrismIconButton(Icons.Rounded.Close, "Back to workspace", { dockMode = DockMode.NONE })
+                                    WorkspaceToolAction(Icons.Rounded.Draw, "Create", false, { showSignatureDialog = true })
+                                    WorkspaceToolAction(
+                                        Icons.Rounded.HistoryEdu,
+                                        if (savedSignatures.isEmpty()) "Saved (0)" else "Saved (${savedSignatures.size})",
+                                        false,
+                                        { showSignatureDialog = true }
+                                    )
+                                    WorkspaceToolAction(Icons.Rounded.Check, "Done", false, { dockMode = DockMode.NONE })
+                                }
+                            }
                         }
                     }
                 }
             }
-
-            // Active tool subtle hint pill (hidden while live inline formatting bar is open)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = activeTool != ActiveTool.VIEW && chromeVisible && inlineEditor == null,
-                enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = PrismMotion.PopScale),
-                exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset + 72.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(PrismShapes.pill)
-                        .background(colors.accent)
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = when (activeTool) {
-                            ActiveTool.TEXT_EDIT -> "Tap existing text to edit inline"
-                            ActiveTool.INK -> "Draw directly on the page"
-                            else -> "${activeTool.name.replace('_', ' ')} — tap page to place"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onAccent
-                    )
-                }
-            }
-
-            // Sejda-style floating font / style / color toolbar positioned cleanly above the keyboard
-            inlineEditor?.let { liveState ->
-                InlineTextFormatBar(
-                    state = liveState,
-                    onChange = { inlineEditor = it },
-                    onCommit = { commitInlineEditor() },
-                    onDelete = { deleteInlineEditorTarget() },
-                    onCancel = { inlineEditor = null },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .imePadding()
-                        .padding(bottom = bottomInset + PrismSpacing.sm, start = PrismSpacing.xs, end = PrismSpacing.xs)
-                )
-            }
-
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomInset + 84.dp)
-            )
         }
+    }
+
+    if (showDocInfo) {
+        ReaderDocumentInfoDialog(
+            displayName = displayName,
+            pageCount = pageCount,
+            sizeBytes = activeFile.length(),
+            currentPage = currentPage,
+            hasUnsavedEdits = hasUnsavedEdits,
+            sourceLabel = if (sourceUriString.isBlank()) "Local offline document" else "Opened via Android file picker",
+            onDismiss = { showDocInfo = false }
+        )
     }
 
     // Draggable phone bottom sheet (Thumbnails, Bookmarks, Search, Comments)
@@ -1391,12 +1582,17 @@ fun ReaderScreen(
     pendingNote?.let { (pageIdx, nx, ny) ->
         AlertDialog(
             onDismissRequest = { pendingNote = null },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            shape = PrismShapes.dialog,
             title = { Text("Add sticky note") },
             text = {
                 OutlinedTextField(
                     value = dialogTextDraft,
                     onValueChange = { dialogTextDraft = it },
                     placeholder = { Text("Comment or note...") },
+                    colors = prismTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1416,10 +1612,10 @@ fun ReaderScreen(
                         )
                     )
                     pendingNote = null
-                }) { Text("Add note") }
+                }) { Text("Add note", color = colors.accent) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingNote = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingNote = null }) { Text("Cancel", color = colors.textSecondary) }
             }
         )
     }
@@ -1430,6 +1626,10 @@ fun ReaderScreen(
                 passwordPromptVisible = false
                 onClose()
             },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            shape = PrismShapes.dialog,
             title = { Text("Password protected PDF") },
             text = {
                 OutlinedTextField(
@@ -1437,6 +1637,7 @@ fun ReaderScreen(
                     onValueChange = { passwordDraft = it },
                     label = { Text("Enter password") },
                     singleLine = true,
+                    colors = prismTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1453,13 +1654,13 @@ fun ReaderScreen(
                             loadError = "Incorrect password or unsupported encryption."
                         }
                     }
-                }) { Text("Unlock") }
+                }) { Text("Unlock", color = colors.accent) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     passwordPromptVisible = false
                     onClose()
-                }) { Text("Cancel") }
+                }) { Text("Cancel", color = colors.textSecondary) }
             }
         )
     }
@@ -1503,8 +1704,7 @@ private fun PdfPageCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspect.coerceIn(0.4f, 2.2f))
-            .shadow(elevation = 4.dp, shape = PrismShapes.thumb, ambientColor = colors.pageShadowColor, spotColor = colors.pageShadowColor)
-            .clip(PrismShapes.thumb)
+            .shadow(elevation = 2.dp, shape = RectangleShape, ambientColor = colors.pageShadowColor, spotColor = colors.pageShadowColor)
             .background(Color.White)
             .onSizeChanged { cardSize = it }
             .pointerInput(activeTool, pageOps, bitmap) {

@@ -93,10 +93,10 @@ fun ToolsHubScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    top = topInset + 10.dp,
+                    top = topInset + PrismSpacing.xs,
                     start = PrismSpacing.screen,
                     end = PrismSpacing.xs,
-                    bottom = 6.dp
+                    bottom = PrismSpacing.xs
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -125,7 +125,7 @@ fun ToolsHubScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PrismSpacing.screen, vertical = PrismSpacing.xs)
-                .height(46.dp)
+                .height(PrismSpacing.searchBarHeight)
                 .clip(PrismShapes.input)
                 .background(colors.surface)
                 .border(1.dp, colors.hairline, PrismShapes.input)

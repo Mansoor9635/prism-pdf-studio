@@ -11,12 +11,12 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Download & Install (Windows 10/11 x64)
 
-- **Latest Release:** [PrismPDF Studio v1.5.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.0)
-- **Direct Installer Download:** [PrismPDFStudio_Setup_1.5.0.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio_Setup_1.5.0.exe) (`~366 MB` · per-user install, no admin required)
-- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.5.0.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio_Setup_1.5.0.exe.sha256)
+- **Latest Release:** [PrismPDF Studio v1.5.1](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.1)
+- **Direct Installer Download:** [PrismPDFStudio_Setup_1.5.1.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio_Setup_1.5.1.exe) (`~368 MB` · per-user install, no admin required)
+- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.5.1.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio_Setup_1.5.1.exe.sha256)
 - **Verify locally (optional):**
   ```powershell
-  (Get-FileHash .\PrismPDFStudio_Setup_1.5.0.exe -Algorithm SHA256).Hash.ToLower()
+  (Get-FileHash .\PrismPDFStudio_Setup_1.5.1.exe -Algorithm SHA256).Hash.ToLower()
   ```
 - **In-place upgrades:** Running a newer installer upgrades directly over your existing installation without uninstalling first, keeping settings, history, and saved signatures intact.
 
@@ -24,11 +24,11 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Android App (Standalone APK — Android 7.0+ / API 24–37)
 
-- **Latest Release:** [PrismPDF Studio v1.5.0](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.0)
-- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.5.0-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-universal.apk) (`50.98 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-universal.apk.sha256))
+- **Latest Release:** [PrismPDF Studio v1.5.1](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.1)
+- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.5.1-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-universal.apk) (`50.85 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-universal.apk.sha256))
 - **Smaller ABI-specific APKs:**
-  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.5.0-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-arm64-v8a.apk) (`22.34 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-arm64-v8a.apk.sha256))
-  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.5.0-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-armeabi-v7a.apk) (`18.25 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.0/PrismPDFStudio-1.5.0-armeabi-v7a.apk.sha256))
+  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.5.1-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-arm64-v8a.apk) (`22.21 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-arm64-v8a.apk.sha256))
+  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.5.1-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-armeabi-v7a.apk) (`18.12 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.1/PrismPDFStudio-1.5.1-armeabi-v7a.apk.sha256))
 
 Native Kotlin + Jetpack Compose port located in [`android/`](android/) supporting **Android 7.0 (API 24) through Android 17 (API 37)** across phones, foldables, and tablets.
 
@@ -57,9 +57,9 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 
 | APK Variant | Size | SHA-256 |
 |---|---|---|
-| `app-armeabi-v7a-release.apk` | **18.25 MB** | `739f24cc26ff93ecd128d44ed79aae6ef7f417c2c7426ca82fcc125794390810` |
-| `app-arm64-v8a-release.apk` | **22.34 MB** | `6f363bde96a690dec7468aa84ec2646013d1c408979a9ae7a5ddbca8e4f7822e` |
-| `app-universal-release.apk` | **50.98 MB** | `c6d9916d03e6e9b00a9a3c878937024059cc590648de429038f5916313ec9220` |
+| `app-armeabi-v7a-release.apk` | **18.12 MB** | `dd773addf619086b98104c5295feb3b3dd3f9d9531b07fa981cbd7b414127390` |
+| `app-arm64-v8a-release.apk` | **22.21 MB** | `3abc8d814de91ba8bf0bb414c913e6d64ff92d95f169e4073416433cbfaff6f3` |
+| `app-universal-release.apk` | **50.85 MB** | `ccf1f47a885c1028230c964f373b6b8d0451ee2f8c9cd3166869f29a0a9ae1df` |
 
 ### Android Emulator Measurements (`Medium_Phone_API_37.0`, Android 17 / API 37, software SwiftShader GPU)
 - **Launch times:** Cold `2069–2270 ms` · Warm `1389–1466 ms`.
@@ -71,6 +71,12 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 ---
 
 ## Key Features
+
+### Unified Android Workspace, Contrast Fix & Spacing Grid (v1.5.1)
+- **Home-matched flat reader & workspace chrome (`WorkspaceChrome.kt`):** Replaced oversized floating top/bottom glass capsules in the Android reader, sheets, signature pad, and tool screens with integrated flat `WorkspaceHeader`, `WorkspaceBottomBar`, inline `WorkspaceSearchBar`, tap-title document info dialog, conditional prominent `Save` button, overflow menu, and contextual `ANNOTATE` / `EDIT` / `PAGES` / `SIGN` bars.
+- **Sharp PDF fidelity:** Kept PDF pages strictly rectangular (`0dp` corner radius) with clean `4dp` margins and zero theme tinting over document content, paired with auto-fading contextual page pills.
+- **Dark-theme tool text contrast fix:** Set `LocalContentColor` to `prismColors.textPrimary` in `PrismPdfTheme` and `PrismCard`, and applied explicit shared theme-aware colors (`prismTextFieldColors()`, `prismCheckboxColors()`, `prismSliderColors()`, `PrismFilterChip`) across tool workspaces, sheets, dialogs, and controls so text stays legible across dark, light, and custom accent themes.
+- **Normalized `4dp / 8dp` spacing grid (`PrismSpacing`):** Standardized `20dp` horizontal gutters, `8dp` header vertical padding, `48dp` search bar height, `52dp` secondary buttons, compact `8dp` Recent Files rhythm, `12/12/12/4dp` document rows, and consistent gaps across Home, Tools, Files, History, Appearance, Settings, Reader, and Editor overlays.
 
 ### Unified Cross-Platform Motion & Micro-Interactions (v1.5.0)
 - **Shared motion token system** mirrored across Windows (`design-tokens.css`) and Android (`Tokens.kt`): `90/140/180/220/260/320 ms` durations, `enter`/`exit`/`move`/`linear` easing curves, subtle reveal distance (`6px`/`6dp`), and restrained press/pop scales (`0.97`/`0.98`).

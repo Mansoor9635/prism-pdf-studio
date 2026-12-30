@@ -244,14 +244,14 @@ fun DocumentListRow(
                 indication = null,
                 onClick = onOpen
             )
-            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+            .padding(start = PrismSpacing.sm, top = PrismSpacing.sm, bottom = PrismSpacing.sm, end = PrismSpacing.fine),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Compact PDF thumbnail or fallback icon
         Box(
             modifier = Modifier
-                .width(42.dp)
-                .height(54.dp)
+                .width(40.dp)
+                .height(52.dp)
                 .clip(PrismShapes.thumb)
                 .background(colors.readerCanvas)
                 .border(0.75.dp, colors.hairline, PrismShapes.thumb),
@@ -419,10 +419,15 @@ fun RenameDocumentDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = PrismTheme.colors
     var draft by remember(currentName) { mutableStateOf(currentName.removeSuffix(".pdf").removeSuffix(".PDF")) }
     val valid = draft.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        shape = PrismShapes.dialog,
         title = { Text("Rename document") },
         text = {
             OutlinedTextField(
@@ -430,17 +435,18 @@ fun RenameDocumentDialog(
                 onValueChange = { draft = it },
                 label = { Text("Display name") },
                 singleLine = true,
-                suffix = { Text(".pdf") },
+                suffix = { Text(".pdf", color = colors.textSecondary) },
+                colors = prismTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = { onConfirm(draft.trim()) }) {
-                Text("Save")
+                Text("Save", color = if (valid) colors.accent else colors.textTertiary)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) }
         }
     )
 }
@@ -458,6 +464,10 @@ fun DocumentDetailsDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        shape = PrismShapes.dialog,
         title = { Text("Document details") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

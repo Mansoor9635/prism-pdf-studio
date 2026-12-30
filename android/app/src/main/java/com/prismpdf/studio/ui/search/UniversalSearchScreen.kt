@@ -111,7 +111,7 @@ fun UniversalSearchScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = topInset + 8.dp, start = 4.dp, end = PrismSpacing.screen, bottom = 8.dp),
+                .padding(top = topInset + PrismSpacing.xs, start = PrismSpacing.xs, end = PrismSpacing.screen, bottom = PrismSpacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PrismIconButton(
@@ -122,7 +122,7 @@ fun UniversalSearchScreen(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(PrismSpacing.searchBarHeight)
                     .clip(PrismShapes.input)
                     .background(colors.surface)
                     .border(1.dp, colors.accentBorder, PrismShapes.input)
