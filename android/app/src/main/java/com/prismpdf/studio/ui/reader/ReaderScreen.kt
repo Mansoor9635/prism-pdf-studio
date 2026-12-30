@@ -20,9 +20,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,10 +78,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -85,6 +91,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -222,6 +229,7 @@ fun ReaderScreen(
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var showZoomBadge by remember { mutableStateOf(false) }
 
     var showSheet by remember { mutableStateOf(false) }
     var showTabletPanel by remember { mutableStateOf(isTabletWidth) }
@@ -467,6 +475,19 @@ fun ReaderScreen(
             chromeVisible = true
         }
     }
+
+    LaunchedEffect(zoomScale) {
+        if (zoomScale > 1.02f) {
+            showZoomBadge = true
+            kotlinx.coroutines.delay(1400L)
+            showZoomBadge = false
+        } else {
+            showZoomBadge = false
+        }
+    }
+
+    val latestActiveTool by rememberUpdatedState(activeTool)
+    val latestInlineEditor by rememberUpdatedState(inlineEditor)
 
     var backProgress by remember { mutableFloatStateOf(0f) }
 
@@ -894,29 +915,85 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .background(colors.readerCanvas)
-                        .pointerInput(activeTool) {
-                            if (activeTool == ActiveTool.VIEW) {
-                                detectTransformGestures { centroid, pan, zoom, _ ->
-                                    zoomAnimJob?.cancel()
-                                    val prevScale = zoomScale
-                                    val nextScale = (prevScale * zoom).coerceIn(1f, 4f)
-                                    val ratio = nextScale / prevScale.coerceAtLeast(0.01f)
-                                    zoomScale = nextScale
-                                    panOffset = if (nextScale <= 1.02f) {
-                                        Offset.Zero
-                                    } else {
-                                        val center = Offset(size.width / 2f, size.height / 2f)
-                                        val focalOffset = centroid - center
-                                        val anchoredX = (panOffset.x - focalOffset.x) * ratio + focalOffset.x + pan.x
-                                        val anchoredY = (panOffset.y - focalOffset.y) * ratio + focalOffset.y + pan.y
-                                        val maxX = (size.width * (nextScale - 1f)) / 2f
-                                        val maxY = (size.height * (nextScale - 1f)) / 2f
-                                        Offset(
-                                            anchoredX.coerceIn(-maxX, maxX),
-                                            anchoredY.coerceIn(-maxY, maxY)
-                                        )
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                var wasMultiTouch = false
+                                var isSingleFingerPanning = false
+                                var panAccum = Offset.Zero
+                                val touchSlop = viewConfiguration.touchSlop
+
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pressedCount = event.changes.count { it.pressed }
+
+                                    if (pressedCount >= 2) {
+                                        if (!wasMultiTouch) {
+                                            wasMultiTouch = true
+                                            isSingleFingerPanning = false
+                                            // Cancel any in-progress single-finger ink stroke if user begins pinching
+                                            if (activeInkPoints.isNotEmpty()) {
+                                                activeInkPoints = emptyList()
+                                                activeInkPage = -1
+                                            }
+                                        }
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        if (zoomChange != 1f || panChange != Offset.Zero) {
+                                            zoomAnimJob?.cancel()
+                                            val prevScale = zoomScale
+                                            val nextScale = (prevScale * zoomChange).coerceIn(1f, 5f)
+                                            val ratio = nextScale / prevScale.coerceAtLeast(0.01f)
+                                            zoomScale = nextScale
+                                            panOffset = if (nextScale <= 1.02f) {
+                                                Offset.Zero
+                                            } else {
+                                                val center = Offset(size.width / 2f, size.height / 2f)
+                                                val focalOffset = centroid - center
+                                                val anchoredX = (panOffset.x - focalOffset.x) * ratio + focalOffset.x + panChange.x
+                                                val anchoredY = (panOffset.y - focalOffset.y) * ratio + focalOffset.y + panChange.y
+                                                val maxX = (size.width * (nextScale - 1f)) / 2f
+                                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                                Offset(
+                                                    anchoredX.coerceIn(-maxX, maxX),
+                                                    anchoredY.coerceIn(-maxY, maxY)
+                                                )
+                                            }
+                                        }
+                                        // Consume on Initial pass so LazyColumn/PdfPageCard never steal the pinch or fire a stray tap
+                                        event.changes.forEach { it.consume() }
+                                    } else if (wasMultiTouch) {
+                                        // Drain the final lifted finger after a pinch so it never triggers tap or ink
+                                        event.changes.forEach { it.consume() }
+                                    } else if (
+                                        pressedCount == 1 &&
+                                        zoomScale > 1.02f &&
+                                        latestActiveTool != ActiveTool.INK &&
+                                        latestInlineEditor == null
+                                    ) {
+                                        val panChange = event.calculatePan()
+                                        panAccum += panChange
+                                        if (!isSingleFingerPanning && panAccum.getDistance() > touchSlop) {
+                                            isSingleFingerPanning = true
+                                        }
+                                        if (isSingleFingerPanning) {
+                                            val maxX = (size.width * (zoomScale - 1f)) / 2f
+                                            val maxY = (size.height * (zoomScale - 1f)) / 2f
+                                            panOffset = Offset(
+                                                (panOffset.x + panChange.x).coerceIn(-maxX, maxX),
+                                                (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
+                                            )
+                                            event.changes.forEach { it.consume() }
+                                        }
                                     }
+                                } while (event.changes.any { it.pressed })
+
+                                if (zoomScale <= 1.02f && (zoomScale != 1f || panOffset != Offset.Zero)) {
+                                    zoomScale = 1f
+                                    panOffset = Offset.Zero
                                 }
                             }
                         }
@@ -950,7 +1027,7 @@ fun ReaderScreen(
                     else -> {
                         LazyColumn(
                             state = listState,
-                            userScrollEnabled = zoomScale <= 1.05f && activeTool != ActiveTool.INK,
+                            userScrollEnabled = zoomScale <= 1.02f && activeTool != ActiveTool.INK,
                             contentPadding = PaddingValues(
                                 top = 6.dp,
                                 bottom = if (inlineEditor != null) imeBottomDp + 180.dp else 12.dp,
@@ -1294,6 +1371,35 @@ fun ReaderScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Contextual zoom badge while pinching or zoomed (tap to reset to 100%)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showZoomBadge && zoomScale > 1.02f,
+                    enter = fadeIn(tween(if (caps.reducedMotion) 0 else PrismMotion.FastMs)),
+                    exit = fadeOut(tween(if (caps.reducedMotion) 0 else PrismMotion.StandardMs)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = PrismSpacing.xs, start = PrismSpacing.xs)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(PrismShapes.pill)
+                            .background(colors.surfaceElevated.copy(alpha = 0.94f))
+                            .border(1.dp, colors.hairline, PrismShapes.pill)
+                            .clickable {
+                                zoomAnimJob?.cancel()
+                                zoomScale = 1f
+                                panOffset = Offset.Zero
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${(zoomScale * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textPrimary
+                        )
                     }
                 }
 
