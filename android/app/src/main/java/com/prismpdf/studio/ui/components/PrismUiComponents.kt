@@ -2,6 +2,7 @@ package com.prismpdf.studio.ui.components
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -257,12 +258,17 @@ fun DocumentListRow(
             contentAlignment = Alignment.Center
         ) {
             val bmp = thumb
+            val thumbAlpha by animateFloatAsState(
+                targetValue = if (bmp != null && !bmp.isRecycled) 1f else 0f,
+                animationSpec = tween(if (caps.reducedMotion) 0 else PrismMotion.StandardMs, easing = PrismMotion.EaseEnter),
+                label = "thumbReveal"
+            )
             if (bmp != null && !bmp.isRecycled) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = thumbAlpha }
                 )
             } else {
                 Icon(

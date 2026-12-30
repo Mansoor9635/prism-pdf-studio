@@ -270,10 +270,21 @@ window.PrismVisualTools = (() => {
             </div>
           </div>
         `;
-        card.ondragstart = (e) => { e.dataTransfer.setData("text/plain", String(idx)); };
-        card.ondragover = (e) => e.preventDefault();
+        card.ondragstart = (e) => {
+          card.classList.add("is-dragging");
+          e.dataTransfer.setData("text/plain", String(idx));
+        };
+        card.ondragend = () => {
+          grid.querySelectorAll(".thumb-card").forEach((c) => c.classList.remove("is-dragging", "is-drag-over"));
+        };
+        card.ondragover = (e) => {
+          e.preventDefault();
+          card.classList.add("is-drag-over");
+        };
+        card.ondragleave = () => { card.classList.remove("is-drag-over"); };
         card.ondrop = (e) => {
           e.preventDefault();
+          card.classList.remove("is-drag-over");
           const from = Number(e.dataTransfer.getData("text/plain"));
           if (!Number.isNaN(from) && from !== idx) {
             const [moved] = pages.splice(from, 1);

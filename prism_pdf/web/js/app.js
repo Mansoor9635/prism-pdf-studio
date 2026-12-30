@@ -111,11 +111,22 @@
     TE.applyPaletteToDocument(seed, effective || appState.settings.theme || "dark");
   }
 
+  function isReducedMotion() {
+    return Boolean(appState.settings.reducedMotion)
+      || document.documentElement.getAttribute("data-reduced-motion") === "true"
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
   function applyThemeMode(mode, persist = true) {
     const valid = ["system", "light", "dark", "high-contrast"].includes(mode) ? mode : "system";
     appState.settings.themeMode = valid;
     const effective = resolveEffectiveTheme(valid);
     appState.settings.theme = effective;
+    if (!isReducedMotion()) {
+      document.documentElement.classList.add("theme-transitioning");
+      clearTimeout(applyThemeMode._tmr);
+      applyThemeMode._tmr = setTimeout(() => document.documentElement.classList.remove("theme-transitioning"), 260);
+    }
     document.documentElement.setAttribute("data-theme", effective);
     applyCurrentAccent(effective);
     if (persist) {
@@ -230,6 +241,46 @@
           requestCloseTab(tab.id);
         };
       }
+      // Drag-and-drop tab reordering (Home tab stays pinned at slot 0)
+      if (tab.type !== "home") {
+        btn.draggable = true;
+        btn.ondragstart = (e) => {
+          btn.classList.add("tab-dragging");
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/prism-tab", tab.id);
+        };
+        btn.ondragend = () => {
+          tabStrip.querySelectorAll(".tab-item").forEach((el) => {
+            el.classList.remove("tab-dragging", "tab-drop-before", "tab-drop-after");
+          });
+        };
+        btn.ondragover = (e) => {
+          if (!e.dataTransfer.types.includes("text/prism-tab")) return;
+          e.preventDefault();
+          const rect = btn.getBoundingClientRect();
+          const before = (e.clientX - rect.left) < rect.width / 2;
+          btn.classList.toggle("tab-drop-before", before);
+          btn.classList.toggle("tab-drop-after", !before);
+        };
+        btn.ondragleave = () => {
+          btn.classList.remove("tab-drop-before", "tab-drop-after");
+        };
+        btn.ondrop = (e) => {
+          const dragId = e.dataTransfer.getData("text/prism-tab");
+          if (!dragId || dragId === tab.id) return;
+          e.preventDefault();
+          const fromIdx = appState.tabs.findIndex((t) => t.id === dragId);
+          const targetIdx = appState.tabs.findIndex((t) => t.id === tab.id);
+          if (fromIdx < 1 || targetIdx < 1) return;
+          const rect = btn.getBoundingClientRect();
+          const before = (e.clientX - rect.left) < rect.width / 2;
+          const [moved] = appState.tabs.splice(fromIdx, 1);
+          const adjusted = appState.tabs.findIndex((t) => t.id === tab.id);
+          const insertAt = Math.max(1, before ? adjusted : adjusted + 1);
+          appState.tabs.splice(insertAt, 0, moved);
+          renderTabStrip();
+        };
+      }
       tabStrip.appendChild(btn);
     });
   }
@@ -237,10 +288,18 @@
   function activateTab(tabId) {
     const found = appState.tabs.find((t) => t.id === tabId);
     if (!found) return;
+    const changed = appState.activeTabId !== tabId;
     appState.activeTabId = tabId;
     appState.tabs.forEach((t) => {
       if (t.el) t.el.classList.toggle("hidden", t.id !== tabId);
     });
+    // Signature Motion #3: Document-to-Workspace Continuity on tab switch
+    if (changed && found.el && !isReducedMotion()) {
+      found.el.classList.remove("tab-enter");
+      void found.el.offsetWidth;
+      found.el.classList.add("tab-enter");
+      setTimeout(() => found.el?.classList.remove("tab-enter"), 280);
+    }
     // Avoid duplicating search/settings chrome while already inside the Hub sidebar & Home search bar
     const onHub = found.type === "home";
     document.getElementById("btnCommandPalette")?.classList.toggle("hidden", onHub);
@@ -444,7 +503,7 @@
     } else if (st.downloading) {
       statusHtml = `
         <div style="font-size:12px;color:var(--text-primary);" id="updProgMsg">${escHtml(st.progressMsg || "Downloading update…")}</div>
-        <div class="update-progress-track"><div class="update-progress-fill" style="width:${st.progressPct}%;"></div></div>
+        <div class="update-progress-track"><div class="update-progress-fill" style="transform:scaleX(${Math.max(0, Math.min(1, (st.progressPct || 0) / 100))});"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);" class="tabular">
           <span id="updProgPct">${st.progressPct}%</span>
           <button class="btn-ghost btn-danger" id="updCancelBtn" style="height:24px;">Cancel</button>
@@ -652,7 +711,7 @@
         const fill = activeUpdateModalRef.card.querySelector(".update-progress-fill");
         const mEl = activeUpdateModalRef.card.querySelector("#updProgMsg");
         const pEl = activeUpdateModalRef.card.querySelector("#updProgPct");
-        if (fill) fill.style.width = `${pct}%`;
+        if (fill) fill.style.transform = `scaleX(${Math.max(0, Math.min(1, (pct || 0) / 100))})`;
         if (mEl) mEl.textContent = msg;
         if (pEl) pEl.textContent = `${pct}%`;
       }

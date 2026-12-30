@@ -175,6 +175,12 @@ fun SettingsSheet(
                 onCheckedChange = { checked -> onUpdateSettings { it.copy(reduceMotion = checked) } }
             )
             SettingToggleRow(
+                title = "Haptic feedback",
+                subtitle = "Subtle tactile confirmation on taps, dock actions, and signing.",
+                checked = settings.hapticsEnabled,
+                onCheckedChange = { checked -> onUpdateSettings { it.copy(hapticsEnabled = checked) } }
+            )
+            SettingToggleRow(
                 title = "Low-RAM bitmap mode",
                 subtitle = "Uses RGB_565 page cache capped at 24 MB for older Android devices.",
                 checked = settings.lowRamMode,

@@ -1,6 +1,8 @@
 package com.prismpdf.studio.core.glass
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -188,7 +190,7 @@ fun GlassIconButton(
             interactionSource = interactionSource,
             indication = null
         ) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (caps.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         }
 
@@ -265,7 +267,8 @@ fun DockActionItem(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    echoColor: Color? = null
 ) {
     val colors = PrismTheme.colors
     val caps = PrismTheme.glass
@@ -278,6 +281,11 @@ fun DockActionItem(
         label = "dockPress"
     )
     val contentColor = if (selected) colors.accent else colors.textPrimary
+    val echoDotColor by animateColorAsState(
+        targetValue = echoColor ?: Color.Transparent,
+        animationSpec = tween(if (caps.reducedMotion) 0 else PrismMotion.StandardMs, easing = PrismMotion.EaseMove),
+        label = "dockInkEcho"
+    )
 
     Column(
         modifier = modifier
@@ -293,7 +301,7 @@ fun DockActionItem(
                 interactionSource = interactionSource,
                 indication = null
             ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (caps.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -314,6 +322,16 @@ fun DockActionItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (echoColor != null) {
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .width(14.dp)
+                    .height(2.5.dp)
+                    .clip(PrismShapes.pill)
+                    .background(echoDotColor)
+            )
+        }
     }
 }
 
@@ -354,7 +372,7 @@ fun PrismPrimaryButton(
                 interactionSource = interactionSource,
                 indication = null
             ) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (caps.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             }
             .padding(horizontal = PrismSpacing.md, vertical = PrismSpacing.sm),

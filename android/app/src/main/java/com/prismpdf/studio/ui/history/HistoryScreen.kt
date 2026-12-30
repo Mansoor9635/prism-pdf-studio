@@ -50,6 +50,7 @@ fun HistoryScreen(
     bottomContentPadding: Dp = 24.dp
 ) {
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -122,7 +123,8 @@ fun HistoryScreen(
                         entry = asRecent,
                         badgeLabel = item.actionLabel,
                         onOpen = { onOpenEntry(item) },
-                        onShare = { onShareEntry(item) }
+                        onShare = { onShareEntry(item) },
+                        modifier = if (caps.reducedMotion) Modifier else Modifier.animateItem()
                     )
                 }
             }

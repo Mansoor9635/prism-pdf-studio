@@ -73,6 +73,7 @@ fun ToolsHubScreen(
     bottomContentPadding: Dp = 24.dp
 ) {
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
@@ -224,6 +225,7 @@ fun ToolsHubScreen(
                     val isPinnedHome = tool.id in pinnedQuickToolIds
                     Row(
                         modifier = Modifier
+                            .then(if (caps.reducedMotion) Modifier else Modifier.animateItem())
                             .fillMaxWidth()
                             .clip(PrismShapes.card)
                             .background(colors.surface)

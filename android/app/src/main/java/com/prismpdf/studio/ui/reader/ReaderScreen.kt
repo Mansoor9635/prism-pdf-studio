@@ -1,13 +1,18 @@
 package com.prismpdf.studio.ui.reader
 
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -243,6 +248,8 @@ fun ReaderScreen(
     var pendingNote by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var dialogTextDraft by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
+    var savedFlash by remember { mutableStateOf(false) }
+    var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
 
     fun commitInlineEditor() {
         val state = inlineEditor ?: return
@@ -354,11 +361,18 @@ fun ReaderScreen(
                     FileHelpers.copyFileToUri(context, out, destUri)
                     editJournal.clear(docKey)
                     hasUnsavedEdits = false
+                    savedFlash = true
                     snackbarHostState.showSnackbar("Saved to device successfully.")
                 }.onFailure {
                     snackbarHostState.showSnackbar("Save failed: ${it.message}")
                 }
                 isSaving = false
+                if (savedFlash) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(1600L)
+                        savedFlash = false
+                    }
+                }
             }
         }
     }
@@ -408,17 +422,28 @@ fun ReaderScreen(
         }
     }
 
-    // Predictive back: commit/dismiss inline editor & tool mode first before exiting Reader
-    BackHandler(enabled = true) {
-        when {
-            inlineEditor != null -> commitInlineEditor()
-            showSheet -> showSheet = false
-            activeTool != ActiveTool.VIEW -> {
-                activeTool = ActiveTool.VIEW
-                dockMode = DockMode.NONE
+    var backProgress by remember { mutableFloatStateOf(0f) }
+
+    // Predictive back: commit/dismiss inline editor & tool mode first, animate swipe-back when exiting Reader
+    val exitingReader = inlineEditor == null && !showSheet && activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { event ->
+                backProgress = if (exitingReader && !caps.reducedMotion) event.progress else 0f
             }
-            dockMode != DockMode.NONE -> dockMode = DockMode.NONE
-            else -> onClose()
+            backProgress = 0f
+            when {
+                inlineEditor != null -> commitInlineEditor()
+                showSheet -> showSheet = false
+                activeTool != ActiveTool.VIEW -> {
+                    activeTool = ActiveTool.VIEW
+                    dockMode = DockMode.NONE
+                }
+                dockMode != DockMode.NONE -> dockMode = DockMode.NONE
+                else -> onClose()
+            }
+        } catch (_: CancellationException) {
+            backProgress = 0f
         }
     }
 
@@ -438,7 +463,20 @@ fun ReaderScreen(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Row(modifier = Modifier.fillMaxSize().background(colors.readerCanvas)) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = backProgress
+                if (p > 0f) {
+                    val s = 1f - (p * 0.04f)
+                    scaleX = s
+                    scaleY = s
+                    translationX = p * 42f
+                }
+            }
+            .background(colors.readerCanvas)
+    ) {
         // Persistent side panel on tablets / foldables
         if (isTabletWidth && showTabletPanel && pageCount > 0) {
             Box(
@@ -471,7 +509,11 @@ fun ReaderScreen(
                             isSearching = false
                         }
                     },
-                    onJumpToPage = { p -> scope.launch { listState.animateScrollToItem(p) } },
+                    onJumpToPage = { p ->
+                scope.launch {
+                    if (caps.reducedMotion) listState.scrollToItem(p) else listState.animateScrollToItem(p)
+                }
+            },
                     onRotatePage = { pageIdx ->
                         scope.launch {
                             val out = File(FileHelpers.tempWorkDir(context), "rot_${System.currentTimeMillis()}.pdf")
@@ -517,17 +559,24 @@ fun ReaderScreen(
                     .hazeSource(hazeState)
                     .pointerInput(activeTool) {
                         if (activeTool == ActiveTool.VIEW) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                            detectTransformGestures { centroid, pan, zoom, _ ->
+                                zoomAnimJob?.cancel()
+                                val prevScale = zoomScale
+                                val nextScale = (prevScale * zoom).coerceIn(1f, 4f)
+                                val ratio = nextScale / prevScale.coerceAtLeast(0.01f)
                                 zoomScale = nextScale
                                 panOffset = if (nextScale <= 1.02f) {
                                     Offset.Zero
                                 } else {
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val focalOffset = centroid - center
+                                    val anchoredX = (panOffset.x - focalOffset.x) * ratio + focalOffset.x + pan.x
+                                    val anchoredY = (panOffset.y - focalOffset.y) * ratio + focalOffset.y + pan.y
                                     val maxX = (size.width * (nextScale - 1f)) / 2f
                                     val maxY = (size.height * (nextScale - 1f)) / 2f
                                     Offset(
-                                        (panOffset.x + pan.x).coerceIn(-maxX, maxX),
-                                        (panOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                        anchoredX.coerceIn(-maxX, maxX),
+                                        anchoredY.coerceIn(-maxY, maxY)
                                     )
                                 }
                             }
@@ -849,11 +898,29 @@ fun ReaderScreen(
                                         }
                                     },
                                     onDoubleTap = {
-                                        if (zoomScale > 1.2f) {
-                                            zoomScale = 1f
-                                            panOffset = Offset.Zero
+                                        val targetZoom = if (zoomScale > 1.2f) 1f else 2.2f
+                                        zoomAnimJob?.cancel()
+                                        if (caps.reducedMotion) {
+                                            zoomScale = targetZoom
+                                            if (targetZoom == 1f) panOffset = Offset.Zero
                                         } else {
-                                            zoomScale = 2.2f
+                                            val startZoom = zoomScale
+                                            val startPan = panOffset
+                                            zoomAnimJob = scope.launch {
+                                                animate(
+                                                    initialValue = startZoom,
+                                                    targetValue = targetZoom,
+                                                    animationSpec = tween(PrismMotion.FastMs, easing = PrismMotion.EaseMove)
+                                                ) { v, _ ->
+                                                    zoomScale = v
+                                                    if (targetZoom == 1f) {
+                                                        val span = targetZoom - startZoom
+                                                        val frac = if (kotlin.math.abs(span) > 0.001f) ((v - startZoom) / span).coerceIn(0f, 1f) else 1f
+                                                        panOffset = startPan * (1f - frac)
+                                                    }
+                                                }
+                                                if (targetZoom == 1f) panOffset = Offset.Zero
+                                            }
                                         }
                                     },
                                     onInkStart = { x, y ->
@@ -960,13 +1027,50 @@ fun ReaderScreen(
                             if (isTabletWidth) showTabletPanel = !showTabletPanel else showSheet = true
                         }
                     )
-                    GlassIconButton(
-                        icon = Icons.Rounded.Save,
-                        contentDescription = "Save PDF",
-                        enabled = !isSaving && pageCount > 0,
-                        tint = if (hasUnsavedEdits) colors.accent else null,
-                        onClick = { saveAsLauncher.launch(displayName.ifBlank { "edited.pdf" }) }
-                    )
+                    // Signature Motion #1: Save-State Transformation (idle -> spinning progress -> crisp check -> quiet)
+                    AnimatedContent(
+                        targetState = when {
+                            isSaving -> 1
+                            savedFlash -> 2
+                            else -> 0
+                        },
+                        transitionSpec = {
+                            if (caps.reducedMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                (fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = 0.78f)) togetherWith
+                                    (fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)) + scaleOut(tween(PrismMotion.DirectMs), targetScale = 0.85f))
+                            }
+                        },
+                        label = "saveStateMorph"
+                    ) { saveState ->
+                        when (saveState) {
+                            1 -> Box(
+                                modifier = Modifier.size(PrismSpacing.minTouchTarget),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent
+                                )
+                            }
+                            2 -> GlassIconButton(
+                                icon = Icons.Rounded.Check,
+                                contentDescription = "Saved",
+                                enabled = false,
+                                tint = colors.success,
+                                onClick = {}
+                            )
+                            else -> GlassIconButton(
+                                icon = Icons.Rounded.Save,
+                                contentDescription = "Save PDF",
+                                enabled = pageCount > 0,
+                                tint = if (hasUnsavedEdits) colors.accent else null,
+                                onClick = { saveAsLauncher.launch(displayName.ifBlank { "edited.pdf" }) }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -983,7 +1087,12 @@ fun ReaderScreen(
                     AnimatedContent(
                         targetState = dockMode,
                         transitionSpec = {
-                            fadeIn() togetherWith fadeOut()
+                            if (caps.reducedMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                fadeIn(tween(PrismMotion.StandardMs, easing = PrismMotion.EaseEnter)) togetherWith
+                                    fadeOut(tween(PrismMotion.FastMs, easing = PrismMotion.EaseExit))
+                            }
                         },
                         label = "morphDock"
                     ) { mode ->
@@ -1052,16 +1161,16 @@ fun ReaderScreen(
                                         )
                                     }
                                     item {
-                                        DockActionItem(Icons.Rounded.Highlight, "Highlight", activeTool == ActiveTool.HIGHLIGHT, { activeTool = ActiveTool.HIGHLIGHT })
+                                        DockActionItem(Icons.Rounded.Highlight, "Highlight", activeTool == ActiveTool.HIGHLIGHT, { activeTool = ActiveTool.HIGHLIGHT }, echoColor = Color(highlightColor))
                                     }
                                     item {
-                                        DockActionItem(Icons.Rounded.FormatUnderlined, "Underline", activeTool == ActiveTool.UNDERLINE, { activeTool = ActiveTool.UNDERLINE })
+                                        DockActionItem(Icons.Rounded.FormatUnderlined, "Underline", activeTool == ActiveTool.UNDERLINE, { activeTool = ActiveTool.UNDERLINE }, echoColor = Color(inkColor))
                                     }
                                     item {
-                                        DockActionItem(Icons.Rounded.StrikethroughS, "Strike", activeTool == ActiveTool.STRIKEOUT, { activeTool = ActiveTool.STRIKEOUT })
+                                        DockActionItem(Icons.Rounded.StrikethroughS, "Strike", activeTool == ActiveTool.STRIKEOUT, { activeTool = ActiveTool.STRIKEOUT }, echoColor = Color(inkColor))
                                     }
                                     item {
-                                        DockActionItem(Icons.Rounded.Gesture, "Ink", activeTool == ActiveTool.INK, { activeTool = ActiveTool.INK })
+                                        DockActionItem(Icons.Rounded.Gesture, "Ink", activeTool == ActiveTool.INK, { activeTool = ActiveTool.INK }, echoColor = Color(inkColor))
                                     }
                                     item {
                                         DockActionItem(Icons.Rounded.Comment, "Note", activeTool == ActiveTool.NOTE, { activeTool = ActiveTool.NOTE })
@@ -1139,6 +1248,8 @@ fun ReaderScreen(
             // Active tool subtle hint pill (hidden while live inline formatting bar is open)
             androidx.compose.animation.AnimatedVisibility(
                 visible = activeTool != ActiveTool.VIEW && chromeVisible && inlineEditor == null,
+                enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = PrismMotion.PopScale),
+                exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = topInset + 72.dp)
@@ -1209,7 +1320,11 @@ fun ReaderScreen(
                     isSearching = false
                 }
             },
-            onJumpToPage = { p -> scope.launch { listState.animateScrollToItem(p) } },
+            onJumpToPage = { p ->
+                scope.launch {
+                    if (caps.reducedMotion) listState.scrollToItem(p) else listState.animateScrollToItem(p)
+                }
+            },
             onRotatePage = { pageIdx ->
                 scope.launch {
                     val out = File(FileHelpers.tempWorkDir(context), "rot_${System.currentTimeMillis()}.pdf")
@@ -1266,7 +1381,7 @@ fun ReaderScreen(
                         points = mappedPoints
                     )
                 )
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (caps.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 showSignatureDialog = false
                 scope.launch { snackbarHostState.showSnackbar("Signature placed on page ${currentPage + 1}.") }
             }

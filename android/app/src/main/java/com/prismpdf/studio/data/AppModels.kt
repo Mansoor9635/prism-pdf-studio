@@ -54,6 +54,7 @@ data class AppSettings(
     val recentSearches: List<String> = emptyList(),
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
+    val hapticsEnabled: Boolean = true,
     val lowRamMode: Boolean = false,
     val githubRepo: String = "Mansoor9635/prism-pdf-studio",
     val autoCheckUpdates: Boolean = false

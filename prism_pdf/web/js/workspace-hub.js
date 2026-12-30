@@ -1139,7 +1139,13 @@ window.PrismHub = (() => {
       btn.onclick = () => {
         activeSettingsCat = btn.dataset.scat;
         content.querySelectorAll("[data-scat]").forEach((b) => b.classList.toggle("active", b.dataset.scat === activeSettingsCat));
-        renderSettingsBody(content.querySelector("#settingsBodyPane"), () => renderSettingsView(content, shellEl));
+        const pane = content.querySelector("#settingsBodyPane");
+        renderSettingsBody(pane, () => renderSettingsView(content, shellEl));
+        if (pane && document.documentElement.getAttribute("data-reduced-motion") !== "true") {
+          pane.classList.remove("pane-enter");
+          void pane.offsetWidth;
+          pane.classList.add("pane-enter");
+        }
       };
     });
 

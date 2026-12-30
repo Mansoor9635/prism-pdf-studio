@@ -75,12 +75,22 @@
   --win-close-hover: #c42b1c;
   --win-close-ink: #ffffff;
 
-  /* Restrained Desktop Motion */
+  /* Unified Cross-Platform Motion System (Handbook v1.0) */
   --dur-press: 90ms;
-  --dur-fast: 120ms;
-  --dur-normal: 160ms;
-  --dur-panel: 200ms;
-  --ease-fluent: cubic-bezier(0.25, 0.9, 0.35, 1);
+  --dur-fast: 140ms;
+  --dur-normal: 180ms;
+  --dur-panel: 220ms;
+  --dur-nav: 260ms;
+  --dur-celebrate: 320ms;
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-linear: linear;
+  --ease-fluent: var(--ease-move);
+  --dist-reveal: 6px;
+  --scale-press: 0.97;
+  --scale-pop: 0.98;
+  --scale-page-enter: 0.988;
 }
 
 /* Compact Density Mode */
@@ -307,6 +317,12 @@ html[data-theme="high-contrast"] {
     --dur-fast: 0ms;
     --dur-normal: 0ms;
     --dur-panel: 0ms;
+    --dur-nav: 0ms;
+    --dur-celebrate: 0ms;
+    --dist-reveal: 0px;
+    --scale-press: 1;
+    --scale-pop: 1;
+    --scale-page-enter: 1;
   }
 }
 html[data-reduced-motion="true"] {
@@ -314,4 +330,10 @@ html[data-reduced-motion="true"] {
   --dur-fast: 0ms;
   --dur-normal: 0ms;
   --dur-panel: 0ms;
+  --dur-nav: 0ms;
+  --dur-celebrate: 0ms;
+  --dist-reveal: 0px;
+  --scale-press: 1;
+  --scale-pop: 1;
+  --scale-page-enter: 1;
 }
