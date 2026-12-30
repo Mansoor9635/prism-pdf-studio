@@ -11,12 +11,12 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Download & Install (Windows 10/11 x64)
 
-- **Latest Release:** [PrismPDF Studio v1.5.2](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.2)
-- **Direct Installer Download:** [PrismPDFStudio_Setup_1.5.2.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio_Setup_1.5.2.exe) (`~368 MB` · per-user install, no admin required)
-- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.5.2.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio_Setup_1.5.2.exe.sha256)
+- **Latest Release:** [PrismPDF Studio v1.5.3](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.3)
+- **Direct Installer Download:** [PrismPDFStudio_Setup_1.5.3.exe](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio_Setup_1.5.3.exe) (`~368 MB` · per-user install, no admin required)
+- **SHA-256 Checksum:** [PrismPDFStudio_Setup_1.5.3.exe.sha256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio_Setup_1.5.3.exe.sha256)
 - **Verify locally (optional):**
   ```powershell
-  (Get-FileHash .\PrismPDFStudio_Setup_1.5.2.exe -Algorithm SHA256).Hash.ToLower()
+  (Get-FileHash .\PrismPDFStudio_Setup_1.5.3.exe -Algorithm SHA256).Hash.ToLower()
   ```
 - **In-place upgrades:** Running a newer installer upgrades directly over your existing installation without uninstalling first, keeping settings, history, and saved signatures intact.
 
@@ -24,11 +24,11 @@ Both platforms share the complete **43-tool PDF suite** (inspired by Sejda's wor
 
 ## Android App (Standalone APK — Android 7.0+ / API 24–37)
 
-- **Latest Release:** [PrismPDF Studio v1.5.2](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.2)
-- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.5.2-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-universal.apk) (`50.85 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-universal.apk.sha256))
+- **Latest Release:** [PrismPDF Studio v1.5.3](https://github.com/Mansoor9635/prism-pdf-studio/releases/tag/v1.5.3)
+- **Universal / Combined APK (all phones & tablets):** [PrismPDFStudio-1.5.3-universal.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-universal.apk) (`50.85 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-universal.apk.sha256))
 - **Smaller ABI-specific APKs:**
-  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.5.2-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-arm64-v8a.apk) (`22.21 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-arm64-v8a.apk.sha256))
-  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.5.2-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-armeabi-v7a.apk) (`18.12 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.2/PrismPDFStudio-1.5.2-armeabi-v7a.apk.sha256))
+  - Modern 64-bit phones (`arm64-v8a`): [PrismPDFStudio-1.5.3-arm64-v8a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-arm64-v8a.apk) (`22.21 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-arm64-v8a.apk.sha256))
+  - Older 32-bit phones (`armeabi-v7a`): [PrismPDFStudio-1.5.3-armeabi-v7a.apk](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-armeabi-v7a.apk) (`18.12 MB` · [SHA-256](https://github.com/Mansoor9635/prism-pdf-studio/releases/download/v1.5.3/PrismPDFStudio-1.5.3-armeabi-v7a.apk.sha256))
 
 Native Kotlin + Jetpack Compose port located in [`android/`](android/) supporting **Android 7.0 (API 24) through Android 17 (API 37)** across phones, foldables, and tablets.
 
@@ -57,9 +57,9 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 
 | APK Variant | Size | SHA-256 |
 |---|---|---|
-| `app-armeabi-v7a-release.apk` | **18.12 MB** | `efef04a444ae7cbead66793b8dbb3da1048b015cc85d8c480f354b5f55d80647` |
-| `app-arm64-v8a-release.apk` | **22.21 MB** | `e994d05bc1b853d579ede50a7e250d27563764cfb94c81da543d0511cd2e8cd7` |
-| `app-universal-release.apk` | **50.85 MB** | `c522afef26df3a676b5080f733b9508482f98c90fe16f9dfea7ac087a52f992f` |
+| `app-armeabi-v7a-release.apk` | **18.12 MB** | `934e6063a07d012715c9c2f0e66696b352e9e8e686f7cb18ef1ae6bcefc91251` |
+| `app-arm64-v8a-release.apk` | **22.21 MB** | `399a1f852c386774cbd7950a2a14ca74df99d82a47f9c264ff8fabd35a36cfd9` |
+| `app-universal-release.apk` | **50.85 MB** | `6306a03c04cb5a3d1571944c8407d2fc42def7ab1775b1e7b6f409c56cad8eef` |
 
 ### Android Emulator Measurements (`Medium_Phone_API_37.0`, Android 17 / API 37, software SwiftShader GPU)
 - **Launch times:** Cold `2069–2270 ms` · Warm `1389–1466 ms`.
@@ -71,6 +71,10 @@ Verified R8-shrunk + resource-shrunk Release APK outputs (`android/app/build/out
 ---
 
 ## Key Features
+
+### Android Pinch-to-Zoom Fix (v1.5.3)
+- **Reliable 2-finger pinch-in / pinch-out across all modes (`ReaderScreen.kt`):** Replaced `Main`-pass `detectTransformGestures` (which `LazyColumn` and `PdfPageCard` intercepted before pinch could run) with `awaitEachGesture` on `PointerEventPass.Initial` supporting `100%–500%` focal-point-anchored pinch zoom in every tool mode, cancelling stray ink strokes/taps on multi-touch, and preserving smooth 1-finger scrolling at `100%` and 1-finger panning while zoomed.
+- **Bounds clipping & zoom indicator:** Added `.clipToBounds()` on the reader viewport so zoomed pages stay framed between the header and bottom bar, plus a subtle fading zoom pill (e.g., `220%`, tap to reset to `100%`).
 
 ### Android Reader & Inline Text Editor Fixes (v1.5.2)
 - **Reliable text-layer detection (`PdfSearchEngine.kt`):** Ensured `PrismPdfApp.ensurePdfBoxInitialized()` runs before text detection, bookmarks, and annotations; wrapped color-operator registration safely with a plain `PDFTextStripper` fallback; logged extraction failures instead of swallowing them; and stopped permanently caching failed results.
