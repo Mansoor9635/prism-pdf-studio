@@ -113,13 +113,50 @@ window.PrismEditor = (() => {
     let thumbObserver = null;
     let openPopoverId = null;
 
+    function isReducedMotion() {
+      return document.documentElement.getAttribute("data-reduced-motion") === "true"
+        || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
+
+    let undoEchoTimer = null;
+    function flashUndoEcho(label) {
+      const badge = container.querySelector("#sbSaveState");
+      if (!badge || !badge.parentElement) return;
+      let pill = container.querySelector("#sbUndoEcho");
+      if (!pill) {
+        pill = document.createElement("span");
+        pill.id = "sbUndoEcho";
+        pill.className = "undo-echo-pill";
+        badge.after(pill);
+      }
+      pill.textContent = label;
+      clearTimeout(undoEchoTimer);
+      undoEchoTimer = setTimeout(() => pill?.remove(), 1400);
+    }
+
     function markDirty() {
       state.dirty = true;
       updateTab({ dirty: true });
       const badge = container.querySelector("#sbSaveState");
       if (badge) {
         badge.textContent = "Unsaved";
+        badge.classList.remove("is-saving", "is-saved-pop");
         badge.classList.add("is-unsaved");
+      }
+    }
+
+    function setSavingState(saving) {
+      const badge = container.querySelector("#sbSaveState");
+      if (!badge) return;
+      badge.classList.remove("is-unsaved", "is-saved-pop");
+      if (saving) {
+        badge.classList.add("is-saving");
+        badge.textContent = "Saving…";
+      } else {
+        badge.classList.remove("is-saving");
+        badge.classList.add("is-saved-pop");
+        badge.innerHTML = `<span class="sb-save-check">${iconSvg("check", 11, "currentColor")}</span> Saved`;
+        setTimeout(() => badge.classList.remove("is-saved-pop"), 1500);
       }
     }
 
@@ -166,6 +203,7 @@ window.PrismEditor = (() => {
       refreshHydratedPages();
       renderInspector();
       if (state.leftTab === "comments") renderLeftRail();
+      flashUndoEcho("Undid edit");
     }
 
     function redo() {
@@ -181,6 +219,7 @@ window.PrismEditor = (() => {
       refreshHydratedPages();
       renderInspector();
       if (state.leftTab === "comments") renderLeftRail();
+      flashUndoEcho("Redid edit");
     }
 
     function pageHasEdits(pg) {
@@ -456,6 +495,24 @@ window.PrismEditor = (() => {
       container.querySelector("#edTotalPagesLbl").textContent = `/ ${state.pages.length}`;
     }
 
+    function syncToolInkEcho() {
+      const hlBtn = toolbarEl.querySelector('[data-edtool="annot_highlight"]');
+      const annotBtn = toolbarEl.querySelector("#edAnnotMenuBtn");
+      const shBtn = toolbarEl.querySelector("#edShapesMenuBtn");
+      if (hlBtn) {
+        hlBtn.style.setProperty("--tool-ink", state.subStyle.annotColor);
+        hlBtn.classList.add("has-ink-echo");
+      }
+      if (annotBtn) {
+        annotBtn.style.setProperty("--tool-ink", state.subStyle.annotColor);
+        annotBtn.classList.add("has-ink-echo");
+      }
+      if (shBtn) {
+        shBtn.style.setProperty("--tool-ink", state.subStyle.strokeColor);
+        shBtn.classList.add("has-ink-echo");
+      }
+    }
+
     function setActiveTool(t, skipRefresh = false) {
       clearFloatingUI(true);
       closeToolbarPopovers();
@@ -463,6 +520,7 @@ window.PrismEditor = (() => {
       toolbarEl.querySelectorAll("[data-edtool]").forEach((b) => {
         b.classList.toggle("active", b.dataset.edtool === t);
       });
+      syncToolInkEcho();
       const label = {
         text: "Click text to edit, or empty space to add",
         whiteout: "Drag area to cover or redact",
@@ -608,7 +666,7 @@ window.PrismEditor = (() => {
           btn.style.height = "auto";
           btn.style.padding = `6px 8px 6px ${8 + Math.max(0, (b.level - 1) * 12)}px`;
           btn.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(b.title)}</span><span class="mono" style="color:var(--text-muted);">${b.page}</span>`;
-          btn.onclick = () => jumpToPage(Math.max(0, (b.page || 1) - 1));
+          btn.onclick = () => jumpToPage(Math.max(0, (b.page || 1) - 1), true);
           railContentEl.appendChild(btn);
         });
         return;
@@ -700,7 +758,7 @@ window.PrismEditor = (() => {
             b.onclick = () => {
               const idx = Number(b.dataset.srpage);
               state.searchActiveKey = `${idx + 1}_0`;
-              jumpToPage(idx);
+              jumpToPage(idx, true);
               refreshSearchHighlights();
             };
           });
@@ -858,13 +916,22 @@ window.PrismEditor = (() => {
       updateStatusbarDims(); renderLeftRail(); buildCanvasSlots();
     }
 
-    function jumpToPage(idx) {
+    function jumpToPage(idx, flashDest = false) {
       const clamped = Math.max(0, Math.min(state.pages.length - 1, idx));
       state.activePageIdx = clamped;
       updateStatusbarDims();
       highlightActiveThumb();
       if (state.viewMode === "single") buildCanvasSlots();
-      else scrollEl.querySelector(`[data-page-uid="${state.pages[clamped].uid}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      else {
+        const target = scrollEl.querySelector(`[data-page-uid="${state.pages[clamped].uid}"]`);
+        if (target) {
+          target.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+          if (flashDest && !isReducedMotion()) {
+            target.classList.add("dest-flash");
+            setTimeout(() => target.classList.remove("dest-flash"), 480);
+          }
+        }
+      }
     }
 
     /* ---------------- Virtualized Canvas + Server-Side Render Cancellation ---------------- */
@@ -1001,8 +1068,10 @@ window.PrismEditor = (() => {
         if (myToken !== renderToken || !wrap.isConnected) return;
         img.src = url;
         img.alt = `Document page ${pIdx + 1}`;
+        img.className = "page-raster";
         img.style.cssText = "width:100%;height:100%;display:block;border-radius:2px;pointer-events:none;";
         img.onload = () => {
+          img.classList.add("loaded");
           try {
             const cvs = document.createElement("canvas");
             cvs.width = img.naturalWidth || Math.round(w);
@@ -2092,9 +2161,17 @@ window.PrismEditor = (() => {
       if (state.leftTab === "comments") renderLeftRail();
     }
 
-    /* ---------------- Zoom & Fit Controls ---------------- */
-    function setZoom(nextZoom, immediateRender = false) {
+    /* ---------------- Zoom & Fit Controls (Focal-Point Anchored) ---------------- */
+    function setZoom(nextZoom, immediateRender = false, anchorClient = null) {
+      const prevZoom = state.zoom || 1;
       const clamped = Math.max(0.5, Math.min(2.4, +nextZoom.toFixed(2)));
+      const ratio = clamped / prevZoom;
+      const rect = scrollEl.getBoundingClientRect();
+      const focalX = anchorClient ? (anchorClient.x - rect.left) : scrollEl.clientWidth / 2;
+      const focalY = anchorClient ? (anchorClient.y - rect.top) : scrollEl.clientHeight / 2;
+      const targetContentX = (scrollEl.scrollLeft + focalX) * ratio - focalX;
+      const targetContentY = (scrollEl.scrollTop + focalY) * ratio - focalY;
+
       state.zoom = clamped;
       container.querySelector("#edZoomLbl").textContent = `${Math.round(clamped * 100)}%`;
       container.querySelector("#edZoomSlider").value = Math.round(clamped * 100);
@@ -2103,9 +2180,20 @@ window.PrismEditor = (() => {
         wrap.style.width = `${(pg.rotation % 180 === 90 ? pg.height : pg.width) * clamped}px`;
         wrap.style.height = `${(pg.rotation % 180 === 90 ? pg.width : pg.height) * clamped}px`;
       });
+      if (Math.abs(ratio - 1) > 0.001) {
+        scrollEl.scrollLeft = Math.max(0, targetContentX);
+        scrollEl.scrollTop = Math.max(0, targetContentY);
+      }
       clearTimeout(zoomDebounceTimer);
-      if (immediateRender) buildCanvasSlots();
-      else zoomDebounceTimer = setTimeout(() => buildCanvasSlots(), 140);
+      if (immediateRender) {
+        buildCanvasSlots();
+        if (Math.abs(ratio - 1) > 0.001) {
+          requestAnimationFrame(() => {
+            scrollEl.scrollLeft = Math.max(0, targetContentX);
+            scrollEl.scrollTop = Math.max(0, targetContentY);
+          });
+        }
+      } else zoomDebounceTimer = setTimeout(() => buildCanvasSlots(), 140);
     }
 
     /* ---------------- Popover & Toolbar Bindings ---------------- */
@@ -2129,8 +2217,9 @@ window.PrismEditor = (() => {
     toolbarEl.querySelector("#mAutoDetect").onclick = () => { closeToolbarPopovers(); runAutoDetectFields(state.activePageIdx); };
     toolbarEl.querySelectorAll("[data-st]").forEach((b) => { b.onclick = () => { state.activeStampText = b.dataset.st; setActiveTool("stamp"); }; });
     toolbarEl.querySelector("#mCustomStBtn").onclick = () => { state.activeStampText = toolbarEl.querySelector("#mCustomSt").value.trim() || "APPROVED"; setActiveTool("stamp"); };
-    toolbarEl.querySelector("#mAnnotCol").oninput = (e) => { state.subStyle.annotColor = e.target.value; };
-    toolbarEl.querySelector("#mShStroke").oninput = (e) => { state.subStyle.strokeColor = e.target.value; };
+    toolbarEl.querySelector("#mAnnotCol").oninput = (e) => { state.subStyle.annotColor = e.target.value; syncToolInkEcho(); };
+    toolbarEl.querySelector("#mShStroke").oninput = (e) => { state.subStyle.strokeColor = e.target.value; syncToolInkEcho(); };
+    syncToolInkEcho();
     toolbarEl.querySelector("#mShFill").onchange = (e) => { state.subStyle.fillColor = e.target.value; };
 
     toolbarEl.querySelector("#tbRotatePageBtn").onclick = () => { const pg = state.pages[state.activePageIdx]; if (pg) { pg.rotation = (pg.rotation + 90) % 360; pg.hydrated = false; markDirty(); renderLeftRail(); buildCanvasSlots(); } };
@@ -2184,6 +2273,12 @@ window.PrismEditor = (() => {
     container.querySelector("#edZoomOut").onclick = () => setZoom(state.zoom - 0.15, true);
     container.querySelector("#edZoomIn").onclick = () => setZoom(state.zoom + 0.15, true);
     container.querySelector("#edZoomSlider").oninput = (e) => setZoom(Number(e.target.value) / 100, false);
+    scrollEl.addEventListener("wheel", (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 0.12 : -0.12;
+      setZoom(state.zoom + step, false, { x: e.clientX, y: e.clientY });
+    }, { passive: false });
 
     container.querySelector("#sbModeScroll").onclick = () => { state.viewMode = "scroll"; container.querySelector("#sbModeScroll").classList.add("active"); container.querySelector("#sbModeSingle").classList.remove("active"); buildCanvasSlots(); };
     container.querySelector("#sbModeSingle").onclick = () => { state.viewMode = "single"; container.querySelector("#sbModeSingle").classList.add("active"); container.querySelector("#sbModeScroll").classList.remove("active"); buildCanvasSlots(); };
@@ -2232,6 +2327,7 @@ window.PrismEditor = (() => {
           flatten: Boolean(state.flattenOnSave),
         },
       };
+      setSavingState(true);
       cleanupEditor();
       onSubmit(payload);
     }

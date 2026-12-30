@@ -1,10 +1,17 @@
 package com.prismpdf.studio.ui.settings
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,19 +119,40 @@ fun AppearanceScreen(
     onClose: () -> Unit
 ) {
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val scope = rememberCoroutineScope()
     val snackbarHost = remember { SnackbarHostState() }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showCustomPicker by remember { mutableStateOf(false) }
+    var backProgress by remember { mutableFloatStateOf(0f) }
 
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    BackHandler(onBack = onClose)
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { event ->
+                backProgress = if (caps.reducedMotion) 0f else event.progress
+            }
+            backProgress = 0f
+            onClose()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = backProgress
+                if (p > 0f) {
+                    val s = 1f - (p * 0.045f)
+                    scaleX = s
+                    scaleY = s
+                    translationX = p * 42f
+                }
+            }
             .background(colors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -374,8 +402,19 @@ private fun AccentSwatchButton(
     onClick: () -> Unit
 ) {
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val fill = Color(preset.colorHex)
     val checkTint = Color(ThemeEngine.bestOnColor(preset.colorHex))
+    val ringColor by animateColorAsState(
+        targetValue = if (selected) colors.textPrimary else Color.Transparent,
+        animationSpec = tween(if (caps.reducedMotion) 0 else com.prismpdf.studio.core.theme.PrismMotion.FastMs, easing = com.prismpdf.studio.core.theme.PrismMotion.EaseEnter),
+        label = "swatchRing"
+    )
+    val ringScale by animateFloatAsState(
+        targetValue = if (selected || caps.reducedMotion) 1f else 0.94f,
+        animationSpec = tween(if (caps.reducedMotion) 0 else com.prismpdf.studio.core.theme.PrismMotion.FastMs, easing = com.prismpdf.studio.core.theme.PrismMotion.EaseMove),
+        label = "swatchScale"
+    )
 
     Box(
         modifier = Modifier
@@ -383,7 +422,7 @@ private fun AccentSwatchButton(
             .clip(CircleShape)
             .border(
                 width = if (selected) 2.5.dp else 0.dp,
-                color = if (selected) colors.textPrimary else Color.Transparent,
+                color = ringColor,
                 shape = CircleShape
             )
             .padding(4.dp)
@@ -397,12 +436,18 @@ private fun AccentSwatchButton(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        AnimatedVisibility(visible = selected, enter = fadeIn(), exit = fadeOut()) {
+        val enterDur = if (caps.reducedMotion) 0 else com.prismpdf.studio.core.theme.PrismMotion.FastMs
+        val exitDur = if (caps.reducedMotion) 0 else com.prismpdf.studio.core.theme.PrismMotion.DirectMs
+        AnimatedVisibility(
+            visible = selected,
+            enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(enterDur, easing = com.prismpdf.studio.core.theme.PrismMotion.EaseEnter)) + scaleIn(tween(enterDur, easing = com.prismpdf.studio.core.theme.PrismMotion.EaseEnter), initialScale = 0.72f),
+            exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(exitDur, easing = com.prismpdf.studio.core.theme.PrismMotion.EaseExit)) + scaleOut(tween(exitDur), targetScale = 0.8f)
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
                 tint = checkTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size((20f * ringScale).dp)
             )
         }
     }

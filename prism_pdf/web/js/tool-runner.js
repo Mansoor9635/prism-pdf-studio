@@ -473,7 +473,7 @@ window.PrismRunner = (() => {
             const bar = container.querySelector("#progBar");
             const lbl = container.querySelector("#progMsg");
             const num = container.querySelector("#progPct");
-            if (bar) bar.style.width = `${pct}%`;
+            if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, (pct || 0) / 100))})`;
             if (lbl && msg) lbl.textContent = msg;
             if (num) num.textContent = `${pct}%`;
           },
@@ -530,7 +530,7 @@ window.PrismRunner = (() => {
             <div class="results-header">
               <div>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  ${iconSvg("checkCircle", 20, "var(--success)")}
+                  <span class="save-ready-check">${iconSvg("checkCircle", 20, "var(--success)")}</span>
                   <h2 style="margin:0;font-size:16px;font-weight:600;">Your file is ready</h2>
                 </div>
                 <p style="margin:4px 0 0;color:var(--text-secondary);font-size:12px;" class="tabular">

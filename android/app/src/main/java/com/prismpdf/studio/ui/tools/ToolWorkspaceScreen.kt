@@ -1,6 +1,6 @@
 package com.prismpdf.studio.ui.tools
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,8 +88,10 @@ fun ToolWorkspaceScreen(
 ) {
     val context = LocalContext.current
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val scope = rememberCoroutineScope()
     val hazeState = rememberHazeState()
+    var backProgress by remember { mutableFloatStateOf(0f) }
 
     val selectedFiles = remember { mutableStateListOf<File>().apply { addAll(initialFiles) } }
     val outputFiles = remember { mutableStateListOf<File>() }
@@ -198,9 +201,17 @@ fun ToolWorkspaceScreen(
         }
     }
 
-    BackHandler(enabled = true) {
-        activeJob?.cancel()
-        onClose()
+    PredictiveBackHandler(enabled = true) { progressFlow ->
+        try {
+            progressFlow.collect { event ->
+                backProgress = if (caps.reducedMotion) 0f else event.progress
+            }
+            backProgress = 0f
+            activeJob?.cancel()
+            onClose()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
     }
 
     fun parseOneBasedIndices(spec: String): List<Int> {
@@ -413,7 +424,20 @@ fun ToolWorkspaceScreen(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = backProgress
+                if (p > 0f) {
+                    val s = 1f - (p * 0.045f)
+                    scaleX = s
+                    scaleY = s
+                    translationX = p * 42f
+                }
+            }
+            .background(colors.background)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

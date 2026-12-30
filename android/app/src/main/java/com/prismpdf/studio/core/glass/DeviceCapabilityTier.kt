@@ -29,7 +29,8 @@ data class GlassCapabilities(
     val isLowRamDevice: Boolean,
     val isPowerSaveMode: Boolean,
     val reducedMotion: Boolean,
-    val lowMemoryBitmapMode: Boolean
+    val lowMemoryBitmapMode: Boolean,
+    val hapticsEnabled: Boolean = true
 ) {
     val blurEnabled: Boolean get() = tier != GlassTier.SOLID_FAST
     val refractionEnabled: Boolean get() = tier == GlassTier.FULL_GLASS
@@ -86,7 +87,8 @@ data class GlassCapabilities(
             context: Context,
             reduceTransparency: Boolean,
             reduceMotionOverride: Boolean,
-            lowRamOverride: Boolean = false
+            lowRamOverride: Boolean = false,
+            hapticsEnabled: Boolean = true
         ): GlassCapabilities {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val memInfo = ActivityManager.MemoryInfo()
@@ -118,7 +120,8 @@ data class GlassCapabilities(
                 isLowRamDevice = isLowRam,
                 isPowerSaveMode = powerSave,
                 reducedMotion = reduceMotionOverride || animScale == 0f,
-                lowMemoryBitmapMode = isLowRam || totalRamMb < 3584L
+                lowMemoryBitmapMode = isLowRam || totalRamMb < 3584L,
+                hapticsEnabled = hapticsEnabled
             )
         }
     }

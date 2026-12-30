@@ -67,6 +67,7 @@ fun FilesScreen(
     bottomContentPadding: Dp = 24.dp
 ) {
     val colors = PrismTheme.colors
+    val caps = PrismTheme.glass
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var sort by remember { mutableStateOf(FileSort.RECENT) }
     var renameTarget by remember { mutableStateOf<RecentFileEntry?>(null) }
@@ -189,7 +190,8 @@ fun FilesScreen(
                         onRename = { renameTarget = entry },
                         onShare = { onShareFile(entry) },
                         onDetails = { detailsTarget = entry },
-                        onRemove = { onRemoveFile(entry) }
+                        onRemove = { onRemoveFile(entry) },
+                        modifier = if (caps.reducedMotion) Modifier else Modifier.animateItem()
                     )
                 }
             }

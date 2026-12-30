@@ -5,8 +5,14 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -120,13 +126,15 @@ fun PrismPdfRoot(
     val glassCaps = remember(
         appState.settings.reduceTransparency,
         appState.settings.reduceMotion,
-        appState.settings.lowRamMode
+        appState.settings.lowRamMode,
+        appState.settings.hapticsEnabled
     ) {
         GlassCapabilities.detect(
             context = context,
             reduceTransparency = appState.settings.reduceTransparency,
             reduceMotionOverride = appState.settings.reduceMotion,
-            lowRamOverride = appState.settings.lowRamMode
+            lowRamOverride = appState.settings.lowRamMode,
+            hapticsEnabled = appState.settings.hapticsEnabled
         )
     }
 
@@ -314,10 +322,22 @@ fun PrismPdfRoot(
     ) {
         val colors = PrismTheme.colors
 
-        Crossfade(
+        // Signature Motion #3: Document-to-Workspace Continuity on route transitions
+        AnimatedContent(
             targetState = route,
-            animationSpec = tween(if (glassCaps.reducedMotion) 0 else PrismMotion.StandardMs),
-            label = "rootCrossfade"
+            transitionSpec = {
+                if (glassCaps.reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    val enterSpec = tween<Float>(PrismMotion.SpatialMs, easing = PrismMotion.EaseEnter)
+                    val exitSpec = tween<Float>(PrismMotion.FastMs, easing = PrismMotion.EaseExit)
+                    (fadeIn(enterSpec) +
+                        scaleIn(enterSpec, initialScale = PrismMotion.PageEnterScale) +
+                        slideInVertically(tween(PrismMotion.SpatialMs, easing = PrismMotion.EaseEnter)) { it / 28 }) togetherWith
+                        fadeOut(exitSpec)
+                }
+            },
+            label = "rootWorkspaceTransition"
         ) { current ->
             when (current) {
                 AppRoute.MainShell -> {
@@ -366,7 +386,15 @@ fun PrismPdfRoot(
                                 .fillMaxSize()
                                 .padding(bottom = innerPadding.calculateBottomPadding())
                         ) {
-                            when (activeTab) {
+                            Crossfade(
+                                targetState = activeTab,
+                                animationSpec = tween(
+                                    durationMillis = if (glassCaps.reducedMotion) 0 else PrismMotion.StandardMs,
+                                    easing = PrismMotion.EaseMove
+                                ),
+                                label = "mainTabCrossfade"
+                            ) { tab ->
+                                when (tab) {
                                 MainTab.HOME -> HomeScreen(
                                     recents = appState.recents,
                                     pendingJournals = pendingJournals,
@@ -507,6 +535,7 @@ fun PrismPdfRoot(
                                     },
                                     bottomContentPadding = 12.dp
                                 )
+                                }
                             }
                         }
                     }

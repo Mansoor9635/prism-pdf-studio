@@ -165,13 +165,15 @@ window.PrismClient = (() => {
     if (!stack) return;
     const el = document.createElement("div");
     el.className = `toast ${kind}`;
+    el.setAttribute("role", kind === "error" ? "alert" : "status");
+    el.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
     el.textContent = message;
     stack.appendChild(el);
     setTimeout(() => {
-      el.style.opacity = "0";
-      el.style.transform = "translateY(4px)";
-      el.style.transition = "all 140ms ease";
-      setTimeout(() => el.remove(), 160);
+      el.classList.add("toast-leaving");
+      const reduced = document.documentElement.getAttribute("data-reduced-motion") === "true"
+        || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTimeout(() => el.remove(), reduced ? 0 : 160);
     }, durationMs);
   }
 

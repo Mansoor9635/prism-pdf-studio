@@ -1,5 +1,8 @@
 package com.prismpdf.studio.core.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,10 +45,23 @@ object PrismShapes {
 }
 
 object PrismMotion {
-    const val FastMs = 150
-    const val StandardMs = 220
+    /** Unified Cross-Platform Motion System (Handbook v1.0) */
+    const val DirectMs = 90
+    const val FastMs = 140
+    const val StandardMs = 180
+    const val PanelMs = 220
     const val SpatialMs = 260
+    const val CelebrateMs = 320
+
+    val EaseEnter: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+    val EaseExit: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val EaseMove: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+    val EaseLinear: Easing = LinearEasing
+
+    val RevealOffset = 6.dp
     const val PressScale = 0.97f
+    const val PopScale = 0.98f
+    const val PageEnterScale = 0.988f
 
     /** Fluid non-bouncy spring for sheets, dock morphing, and chrome transitions. */
     fun <T> fluidSpring() = spring<T>(
