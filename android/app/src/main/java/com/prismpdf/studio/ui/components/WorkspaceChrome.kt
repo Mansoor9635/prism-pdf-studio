@@ -304,22 +304,28 @@ fun SaveStatusIndicator(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.5.dp, color = colors.accent)
-                Text("Saving…", style = MaterialTheme.typography.labelSmall, color = colors.accent)
+                Text("Saving…", style = MaterialTheme.typography.labelSmall, color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             WorkspaceSaveState.UNSAVED -> Text(
-                "• Unsaved changes",
+                "• Unsaved",
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.warning
+                color = colors.warning,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             WorkspaceSaveState.FAILED -> Text(
                 "• Save failed",
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.danger
+                color = colors.danger,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             WorkspaceSaveState.SAVED -> Text(
                 "• Saved locally",
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.textTertiary
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

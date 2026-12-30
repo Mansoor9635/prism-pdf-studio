@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -93,6 +94,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.prismpdf.studio.PrismPdfApp
 import com.prismpdf.studio.core.theme.PrismMotion
 import com.prismpdf.studio.core.theme.PrismShapes
 import com.prismpdf.studio.core.theme.PrismSpacing
@@ -121,10 +123,13 @@ import com.prismpdf.studio.pdf.PdfBoxEngine
 import com.prismpdf.studio.pdf.PdfRenderEngine
 import com.prismpdf.studio.pdf.PdfSearchEngine
 import com.prismpdf.studio.ui.signature.SignaturePadDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 enum class DockMode {
     NONE,
@@ -342,7 +347,10 @@ fun ReaderScreen(
         if (activeTool == ActiveTool.TEXT_EDIT && pageCount > 0) {
             val targets = listOf(currentPage, currentPage + 1).filter { it in 0 until pageCount }
             targets.forEach { p ->
-                if (detectedBlocksByPage[p] == null) {
+                if (!detectedBlocksByPage.containsKey(p)) {
+                    withContext(Dispatchers.IO) {
+                        (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                    }
                     val blocks = PdfSearchEngine.detectTextBlocks(activeFile, p, activePassword)
                     detectedBlocksByPage = detectedBlocksByPage + (p to blocks)
                 }
@@ -404,9 +412,19 @@ fun ReaderScreen(
             engine = eng
             pageCount = count
             isLoading = false
-            // Load bookmarks & annotations asynchronously
-            launch { bookmarks = PdfSearchEngine.readBookmarks(activeFile, activePassword) }
-            launch { pdfAnnotations = PdfSearchEngine.readAnnotations(activeFile, activePassword) }
+            // Load bookmarks & annotations asynchronously (guarantee PdfBox resource loader ready first)
+            launch {
+                withContext(Dispatchers.IO) {
+                    (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                }
+                bookmarks = PdfSearchEngine.readBookmarks(activeFile, activePassword)
+            }
+            launch {
+                withContext(Dispatchers.IO) {
+                    (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                }
+                pdfAnnotations = PdfSearchEngine.readAnnotations(activeFile, activePassword)
+            }
         }.onFailure { err ->
             eng.close()
             if (err.message?.contains("password", ignoreCase = true) == true) {
@@ -431,16 +449,22 @@ fun ReaderScreen(
         engine?.prefetch(currentPage, targetWidthPx = 1080)
     }
 
-    // Auto-hide chrome smoothly when scrolling while in VIEW mode; show contextual page pill
-    LaunchedEffect(listState.isScrollInProgress, activeTool) {
+    // Auto-hide chrome smoothly only in plain reading mode; show contextual page pill only on multi-page PDFs
+    LaunchedEffect(listState.isScrollInProgress, activeTool, dockMode, pageCount, inlineEditor) {
         if (listState.isScrollInProgress) {
-            showPageBadge = true
-            if (activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE && !searchBarOpen) {
+            if (pageCount > 1) showPageBadge = true
+            if (activeTool == ActiveTool.VIEW && dockMode == DockMode.NONE && !searchBarOpen && inlineEditor == null) {
                 chromeVisible = false
             }
         } else if (showPageBadge) {
             kotlinx.coroutines.delay(1400L)
             showPageBadge = false
+        }
+    }
+
+    LaunchedEffect(dockMode, inlineEditor) {
+        if (dockMode != DockMode.NONE || inlineEditor != null) {
+            chromeVisible = true
         }
     }
 
@@ -779,9 +803,93 @@ fun ReaderScreen(
                 }
             }
 
+            // Keep status bar clear even when chrome is hidden in immersive reading mode
+            if (!chromeVisible && !searchBarOpen) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(topInset)
+                        .background(colors.readerCanvas)
+                )
+            }
+
+            // Slim docked tool hint banner beneath header (never covers PDF text or flashes "VIEW")
+            AnimatedVisibility(
+                visible = chromeVisible && !searchBarOpen && activeTool != ActiveTool.VIEW && inlineEditor == null,
+                enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)),
+                exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit))
+            ) {
+                val hintText = when (activeTool) {
+                    ActiveTool.VIEW -> ""
+                    ActiveTool.TEXT_EDIT -> when {
+                        !detectedBlocksByPage.containsKey(currentPage) -> "Scanning text layer…"
+                        detectedBlocksByPage[currentPage].isNullOrEmpty() -> "No editable text layer on this page — tap to add text"
+                        else -> "Tap outlined text to edit inline"
+                    }
+                    ActiveTool.TEXT_ADD -> "Tap page to add text"
+                    ActiveTool.INK -> "Draw directly on the page"
+                    ActiveTool.HIGHLIGHT -> "Tap page to highlight"
+                    ActiveTool.UNDERLINE -> "Tap page to underline"
+                    ActiveTool.STRIKEOUT -> "Tap page to strike out"
+                    ActiveTool.NOTE -> "Tap page to place note"
+                    ActiveTool.WHITEOUT -> "Tap page to whiteout"
+                    ActiveTool.RECT -> "Tap page to place rectangle"
+                    ActiveTool.ELLIPSE -> "Tap page to place ellipse"
+                    ActiveTool.ARROW -> "Tap page to place arrow"
+                    ActiveTool.STAMP -> "Tap page to place stamp"
+                }
+                if (hintText.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.accentContainer)
+                            .padding(horizontal = PrismSpacing.md, vertical = PrismSpacing.fine),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = hintText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onAccentContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val density = LocalDensity.current
                 val viewportWidthPx = with(density) { maxWidth.toPx() }.toInt().coerceIn(360, 1800)
+                val viewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(240f)
+                val imeBottomPx = WindowInsets.ime.getBottom(density)
+                val imeBottomDp = with(density) { imeBottomPx.toDp() }
+                val barReservePx = with(density) { 84.dp.toPx() }
+
+                // Keep tapped inline text box scrolled cleanly above the keyboard + formatting bar (even on 1-page PDFs)
+                val inlineKey = inlineEditor?.let { "${it.pageIndex}_${it.existingOpId ?: ""}_${it.left}_${it.top}" }
+                LaunchedEffect(inlineKey, imeBottomPx) {
+                    val live = inlineEditor ?: return@LaunchedEffect
+                    if (imeBottomPx == 0) {
+                        kotlinx.coroutines.delay(90L)
+                    }
+                    val pageAspect = engine?.getPageSize(live.pageIndex)?.aspectRatio?.coerceIn(0.4f, 2.2f) ?: 0.77f
+                    val pageWidthPx = (viewportWidthPx - with(density) { 8.dp.toPx() }).coerceAtLeast(100f)
+                    val pageHeightPx = pageWidthPx / pageAspect
+                    val targetCenterYPx = ((live.top + live.bottom) * 0.5f) * pageHeightPx
+                    val effectiveVisibleH = (viewportHeightPx - imeBottomPx - barReservePx).coerceAtLeast(140f)
+                    if (zoomScale > 1.05f) {
+                        // Reset gently to fit-width when opening inline editor so text box coordinates stay fully visible
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    }
+                    val desiredOffset = (targetCenterYPx - (effectiveVisibleH * 0.44f)).roundToInt().coerceAtLeast(0)
+                    if (caps.reducedMotion) {
+                        listState.scrollToItem(live.pageIndex, desiredOffset)
+                    } else {
+                        listState.animateScrollToItem(live.pageIndex, desiredOffset)
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -845,7 +953,7 @@ fun ReaderScreen(
                             userScrollEnabled = zoomScale <= 1.05f && activeTool != ActiveTool.INK,
                             contentPadding = PaddingValues(
                                 top = 6.dp,
-                                bottom = if (inlineEditor != null) 88.dp else 12.dp,
+                                bottom = if (inlineEditor != null) imeBottomDp + 180.dp else 12.dp,
                                 start = 4.dp,
                                 end = 4.dp
                             ),
@@ -888,7 +996,7 @@ fun ReaderScreen(
                                             commitInlineEditor()
                                         }
                                         when (activeTool) {
-                                            ActiveTool.VIEW -> chromeVisible = !chromeVisible
+                                            ActiveTool.VIEW -> if (dockMode == DockMode.NONE) chromeVisible = !chromeVisible
                                             ActiveTool.TEXT_EDIT -> {
                                                 // 1. Re-edit an already-placed text overlay directly in place (no duplicate stacking!)
                                                 val hitOp = pageOps.lastOrNull {
@@ -920,8 +1028,13 @@ fun ReaderScreen(
                                                 } else {
                                                     scope.launch {
                                                         val blocks = detectedBlocksByPage[pageIdx]
-                                                            ?: PdfSearchEngine.detectTextBlocks(activeFile, pageIdx, activePassword)
-                                                                .also { detectedBlocksByPage = detectedBlocksByPage + (pageIdx to it) }
+                                                            ?: run {
+                                                                withContext(Dispatchers.IO) {
+                                                                    (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                                                                }
+                                                                PdfSearchEngine.detectTextBlocks(activeFile, pageIdx, activePassword)
+                                                                    .also { detectedBlocksByPage = detectedBlocksByPage + (pageIdx to it) }
+                                                            }
                                                         val hit = blocks.firstOrNull {
                                                             normX in (it.left - 0.025f)..(it.right + 0.025f) &&
                                                                 normY in (it.top - 0.018f)..(it.bottom + 0.018f)
@@ -1184,9 +1297,9 @@ fun ReaderScreen(
                     }
                 }
 
-                // Contextual subtle page indicator (appears while scrolling rather than permanently using space)
+                // Contextual subtle page indicator (multi-page PDFs only — header already shows "Page 1 of 1")
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showPageBadge && pageCount > 0,
+                    visible = showPageBadge && pageCount > 1,
                     enter = fadeIn(tween(if (caps.reducedMotion) 0 else PrismMotion.FastMs)),
                     exit = fadeOut(tween(if (caps.reducedMotion) 0 else PrismMotion.StandardMs)),
                     modifier = Modifier
@@ -1208,35 +1321,7 @@ fun ReaderScreen(
                     }
                 }
 
-                // Active tool subtle hint pill (hidden while live inline formatting bar is open)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = activeTool != ActiveTool.VIEW && inlineEditor == null,
-                    enter = if (caps.reducedMotion) fadeIn(tween(0)) else fadeIn(tween(PrismMotion.FastMs, easing = PrismMotion.EaseEnter)) + scaleIn(tween(PrismMotion.FastMs), initialScale = PrismMotion.PopScale),
-                    exit = if (caps.reducedMotion) fadeOut(tween(0)) else fadeOut(tween(PrismMotion.DirectMs, easing = PrismMotion.EaseExit)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = PrismSpacing.xs)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(PrismShapes.pill)
-                            .background(colors.accentContainer)
-                            .border(1.dp, colors.accentBorder, PrismShapes.pill)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = when (activeTool) {
-                                ActiveTool.TEXT_EDIT -> "Tap existing text to edit inline"
-                                ActiveTool.INK -> "Draw directly on the page"
-                                else -> "${activeTool.name.replace('_', ' ')} — tap page to place"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onAccentContainer
-                        )
-                    }
-                }
-
-                // Sejda-style floating font / style / color toolbar positioned cleanly above the keyboard
+                // Sejda-style floating font / style / color toolbar positioned cleanly above the keyboard or nav bar
                 inlineEditor?.let { liveState ->
                     InlineTextFormatBar(
                         state = liveState,
@@ -1246,8 +1331,11 @@ fun ReaderScreen(
                         onCancel = { inlineEditor = null },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .imePadding()
-                            .padding(bottom = 8.dp, start = PrismSpacing.xs, end = PrismSpacing.xs)
+                            .padding(
+                                bottom = maxOf(imeBottomDp, bottomInset) + 8.dp,
+                                start = PrismSpacing.xs,
+                                end = PrismSpacing.xs
+                            )
                     )
                 }
 
@@ -1271,8 +1359,9 @@ fun ReaderScreen(
                         targetState = dockMode,
                         transitionSpec = {
                             if (caps.reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            else fadeIn(tween(PrismMotion.StandardMs, easing = PrismMotion.EaseEnter)) togetherWith
-                                fadeOut(tween(PrismMotion.FastMs, easing = PrismMotion.EaseExit))
+                            else (fadeIn(tween(PrismMotion.FastMs, delayMillis = 75, easing = PrismMotion.EaseEnter)) +
+                                slideInVertically(tween(PrismMotion.FastMs, delayMillis = 75, easing = PrismMotion.EaseEnter)) { it / 6 }) togetherWith
+                                fadeOut(tween(70, easing = PrismMotion.EaseExit))
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = "workspaceContextualToolbar"
