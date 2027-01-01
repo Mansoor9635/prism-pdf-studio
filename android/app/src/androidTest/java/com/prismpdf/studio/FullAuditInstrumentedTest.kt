@@ -446,11 +446,30 @@ class FullAuditInstrumentedTest {
         val out = File(workDir, "from_html.pdf")
         val res = HtmlToPdfExporter.renderHtmlToPdf(
             ctx,
-            "<html><body><h1>PrismPDF HTML Test</h1><p>Offline WebView render verified.</p><script>window.x=1;</script></body></html>",
+            "<html><body style='font-family:sans-serif;padding:24px'><h1>PrismPDF HTML Test</h1><p>Offline WebView render verified.</p><script>window.x=1;</script></body></html>",
             out
         )
         assertTrue("HTML to PDF failed: ${res.exceptionOrNull()}", res.isSuccess)
-        assertValidPdf(out)
+        PdfRenderEngine(out, lowMemoryMode = false).use { eng ->
+            val count = eng.open().getOrThrow()
+            assertTrue("Expected >=1 page", count >= 1)
+            val bmp = eng.renderPage(0, targetWidthPx = 420)
+            assertNotNull(bmp)
+            var whitePx = 0
+            var darkPx = 0
+            val total = bmp!!.width * bmp.height
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
+                    val c = bmp.getPixel(x, y)
+                    val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                    if (r > 235 && g > 235 && b > 235) whitePx++
+                    else if (r < 80 && g < 80 && b < 80) darkPx++
+                }
+            }
+            val sampled = (total / 4).coerceAtLeast(1)
+            assertTrue("HTML PDF page must have white background (whitePx=$whitePx/$sampled, darkPx=$darkPx)", whitePx > sampled / 2)
+            assertTrue("HTML PDF page must render visible dark text (whitePx=$whitePx, darkPx=$darkPx)", darkPx > 40)
+        }
     }
 
     @Test
