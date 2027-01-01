@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import androidx.core.graphics.createBitmap
 import com.prismpdf.studio.core.glass.GlassCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -17,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
@@ -47,7 +49,9 @@ class PdfRenderEngine(
     private val mutex = Mutex()
     private var pfd: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
-    private val pageSizes = mutableListOf<PdfPageSize>()
+    private val pageSizes = ConcurrentHashMap<Int, PdfPageSize>()
+    @Volatile
+    private var defaultPageSize = PdfPageSize(612, 792)
 
     private val maxCacheBytes = GlassCapabilities.computePageCacheBudgetBytes(
         maxHeapBytes = Runtime.getRuntime().maxMemory(),
@@ -68,31 +72,33 @@ class PdfRenderEngine(
             runCatching {
                 closeLocked()
                 val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val pdfRenderer = PdfRenderer(descriptor)
+                val pdfRenderer = try {
+                    PdfRenderer(descriptor)
+                } catch (t: Throwable) {
+                    runCatching { descriptor.close() }
+                    throw t
+                }
                 pfd = descriptor
                 renderer = pdfRenderer
                 pageCount = pdfRenderer.pageCount
                 pageSizes.clear()
-                // Read natural dimensions quickly (open/close page without rendering pixels)
                 val cap = minOf(pageCount, 120)
                 var fallbackSize = PdfPageSize(612, 792)
                 for (i in 0 until cap) {
                     pdfRenderer.openPage(i).use { p ->
                         val sz = PdfPageSize(p.width.coerceAtLeast(1), p.height.coerceAtLeast(1))
                         if (i == 0) fallbackSize = sz
-                        pageSizes.add(sz)
+                        pageSizes[i] = sz
                     }
                 }
-                for (i in cap until pageCount) {
-                    pageSizes.add(fallbackSize)
-                }
+                defaultPageSize = fallbackSize
                 pageCount
             }
         }
     }
 
     fun getPageSize(pageIndex: Int): PdfPageSize =
-        pageSizes.getOrElse(pageIndex) { pageSizes.firstOrNull() ?: PdfPageSize(612, 792) }
+        pageSizes[pageIndex] ?: defaultPageSize
 
     suspend fun renderPage(
         pageIndex: Int,
@@ -117,17 +123,17 @@ class PdfRenderEngine(
                 val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.294f
                 val w = bucketWidth.coerceAtLeast(64)
                 val h = (w * aspect).roundToInt().coerceIn(64, if (lowMemoryMode) 2200 else 3200)
-                if (pageIndex < pageSizes.size) {
+                if (pageIndex >= 0) {
                     pageSizes[pageIndex] = PdfPageSize(page.width.coerceAtLeast(1), page.height.coerceAtLeast(1))
                 }
 
                 // PdfRenderer strictly requires ARGB_8888 target bitmap.
-                val argb = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val argb = createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 argb.eraseColor(Color.WHITE)
                 page.render(argb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                 val out = if (isThumbnail || lowMemoryMode) {
-                    val rgb565 = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+                    val rgb565 = createBitmap(w, h, Bitmap.Config.RGB_565)
                     Canvas(rgb565).drawBitmap(argb, 0f, 0f, null)
                     argb.recycle()
                     rgb565
@@ -164,7 +170,7 @@ class PdfRenderEngine(
                 val aspect = (srcH * page.height) / (srcW * page.width)
                 val h = (w * aspect).roundToInt().coerceIn(128, 1800)
 
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(Color.WHITE)
                 val scaleX = w.toFloat() / (srcW * page.width)
                 val scaleY = h.toFloat() / (srcH * page.height)
@@ -218,17 +224,23 @@ class PdfRenderEngine(
                         renderer.openPage(0).use { page ->
                             val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.294f
                             val h = (widthPx * aspect).roundToInt().coerceIn(120, 480)
-                            val argb = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
+                            val argb = createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
                             argb.eraseColor(Color.WHITE)
                             page.render(argb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val rgb = Bitmap.createBitmap(widthPx, h, Bitmap.Config.RGB_565)
+                            val rgb = createBitmap(widthPx, h, Bitmap.Config.RGB_565)
                             Canvas(rgb).drawBitmap(argb, 0f, 0f, null)
                             argb.recycle()
                             outFile.parentFile?.mkdirs()
-                            FileOutputStream(outFile).use { fos ->
+                            val tmp = File(outFile.parentFile, "${outFile.name}.tmp")
+                            FileOutputStream(tmp).use { fos ->
                                 rgb.compress(Bitmap.CompressFormat.JPEG, 82, fos)
                             }
                             rgb.recycle()
+                            if (outFile.exists()) outFile.delete()
+                            if (!tmp.renameTo(outFile)) {
+                                tmp.copyTo(outFile, overwrite = true)
+                                tmp.delete()
+                            }
                             true
                         }
                     }

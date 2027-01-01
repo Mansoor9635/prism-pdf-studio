@@ -16,8 +16,8 @@ android {
         applicationId = "com.prismpdf.studio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 126
-        versionName = "1.5.3"
+        versionCode = 127
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -116,4 +116,7 @@ dependencies {
     implementation(libs.mlkit.text.recognition)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

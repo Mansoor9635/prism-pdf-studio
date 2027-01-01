@@ -96,8 +96,10 @@ import com.prismpdf.studio.core.theme.ThemeEngine
 import com.prismpdf.studio.core.theme.ThemeMode
 import com.prismpdf.studio.core.theme.ThemeEngine.toArgbLong
 import com.prismpdf.studio.data.AppSettings
+import com.prismpdf.studio.ui.components.PrismFilterChip
 import com.prismpdf.studio.ui.components.PrismIconButton
 import com.prismpdf.studio.ui.components.ToolIconBadge
+import com.prismpdf.studio.ui.components.prismTextFieldColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -212,16 +214,11 @@ fun AppearanceScreen(
                                 Triple(ThemeMode.DARK, "Dark", Icons.Rounded.DarkMode)
                             ).forEach { (mode, label, icon) ->
                                 val selected = settings.themeMode == mode
-                                FilterChip(
+                                PrismFilterChip(
                                     selected = selected,
                                     onClick = { onUpdateSettings { it.copy(themeModeName = mode.name) } },
-                                    label = { Text(label) },
-                                    leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = colors.accentContainer,
-                                        selectedLabelColor = colors.onAccentContainer,
-                                        selectedLeadingIconColor = colors.onAccentContainer
-                                    ),
+                                    label = label,
+                                    leadingIcon = icon,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -723,6 +720,7 @@ fun CustomColorPickerDialog(
                         singleLine = true,
                         isError = hexError != null,
                         supportingText = hexError?.let { msg -> { Text(msg) } },
+                        colors = prismTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -745,10 +743,12 @@ fun CustomColorPickerDialog(
                     Spacer(Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
+                            .height(PrismSpacing.minTouchTarget)
                             .clip(PrismShapes.control)
                             .background(if (hexError == null) previewDerived.accent else colors.accentDisabled)
                             .clickable(enabled = hexError == null) { onApply(rawArgb) }
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text("Apply", color = previewDerived.onAccent, style = MaterialTheme.typography.labelLarge)
                     }

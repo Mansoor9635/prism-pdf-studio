@@ -124,6 +124,7 @@ data class PdfEditOp(
     val strokeWidth: Float = 2.5f,
     val opacity: Float = 1f,
     val points: List<PointNorm> = emptyList(),
+    val strokes: List<List<PointNorm>> = emptyList(),
     val pageWidthPt: Float = 612f,
     val fontFamily: String = "sans",
     val fontDisplayName: String = "Helvetica",

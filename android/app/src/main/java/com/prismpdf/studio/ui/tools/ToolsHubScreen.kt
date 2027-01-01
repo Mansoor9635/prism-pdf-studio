@@ -52,6 +52,7 @@ import com.prismpdf.studio.core.theme.PrismTheme
 import com.prismpdf.studio.data.PdfToolSpec
 import com.prismpdf.studio.data.ToolCatalog
 import com.prismpdf.studio.ui.components.EmptyStateCard
+import com.prismpdf.studio.ui.components.PrismFilterChip
 import com.prismpdf.studio.ui.components.PrismIconButton
 import com.prismpdf.studio.ui.components.ToolIconBadge
 
@@ -177,17 +178,13 @@ fun ToolsHubScreen(
         ) {
             items(ToolCatalog.HUB_CATEGORIES, key = { it.id }) { cat ->
                 val selected = query.isBlank() && selectedCategory == cat.id
-                FilterChip(
+                PrismFilterChip(
                     selected = selected,
                     onClick = {
                         query = ""
                         selectedCategory = cat.id
                     },
-                    label = { Text(cat.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.accentContainer,
-                        selectedLabelColor = colors.onAccentContainer
-                    )
+                    label = cat.label
                 )
             }
         }

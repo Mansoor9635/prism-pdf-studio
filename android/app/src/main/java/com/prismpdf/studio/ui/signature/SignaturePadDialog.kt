@@ -276,26 +276,32 @@ fun SignaturePadDialog(
                                 modifier = Modifier
                                     .clip(PrismShapes.control)
                                     .background(colors.surface)
-                                    .border(1.dp, colors.hairline, PrismShapes.control)
-                                    .clickable { onUseSignature(sig, false) }
-                                    .padding(horizontal = PrismSpacing.sm, vertical = PrismSpacing.xs),
+                                    .border(1.dp, colors.hairline, PrismShapes.control),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = sig.label,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textPrimary,
-                                    fontStyle = FontStyle.Italic
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                androidx.compose.material3.Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete saved signature",
-                                    tint = colors.textTertiary,
+                                    fontStyle = FontStyle.Italic,
                                     modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { onDeleteSignature(sig.id) }
+                                        .clickable { onUseSignature(sig, false) }
+                                        .padding(start = PrismSpacing.sm, end = PrismSpacing.xs, top = 12.dp, bottom = 12.dp)
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onDeleteSignature(sig.id) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete saved signature ${sig.label}",
+                                        tint = colors.textTertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }

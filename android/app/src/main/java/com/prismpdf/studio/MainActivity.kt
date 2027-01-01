@@ -13,22 +13,27 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.mutableStateOf
 import com.prismpdf.studio.ui.PrismPdfRoot
 
+data class IncomingSharePayload(
+    val uris: List<Uri>,
+    val mimeType: String
+)
+
 class MainActivity : ComponentActivity() {
-    private val pendingUri = mutableStateOf<Uri?>(null)
+    private val pendingShare = mutableStateOf<IncomingSharePayload?>(null)
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingUri.value = extractPdfUri(intent)
+        pendingShare.value = extractSharePayload(intent)
 
         setContent {
             val sizeClass = calculateWindowSizeClass(this)
             val isTablet = sizeClass.widthSizeClass != WindowWidthSizeClass.Compact
             PrismPdfRoot(
                 isTabletWidth = isTablet,
-                incomingUri = pendingUri.value,
-                onIncomingUriConsumed = { pendingUri.value = null }
+                incomingShare = pendingShare.value,
+                onIncomingShareConsumed = { pendingShare.value = null }
             )
         }
     }
@@ -36,20 +41,33 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractPdfUri(intent)?.let { pendingUri.value = it }
+        extractSharePayload(intent)?.let { pendingShare.value = it }
     }
 
-    private fun extractPdfUri(intent: Intent?): Uri? {
+    private fun extractSharePayload(intent: Intent?): IncomingSharePayload? {
         if (intent == null) return null
+        val mime = intent.type.orEmpty().lowercase()
         return when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_VIEW -> intent.data?.let {
+                IncomingSharePayload(listOf(it), mime.ifBlank { "application/pdf" })
+            }
             Intent.ACTION_SEND -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
+                uri?.let { IncomingSharePayload(listOf(it), mime) }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                uris?.takeIf { it.isNotEmpty() }?.let { IncomingSharePayload(it, mime) }
             }
             else -> null
         }
