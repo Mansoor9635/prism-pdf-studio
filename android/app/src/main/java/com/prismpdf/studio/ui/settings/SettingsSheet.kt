@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,13 +60,16 @@ import com.prismpdf.studio.data.AppSettings
 import com.prismpdf.studio.data.AppUpdater
 import com.prismpdf.studio.data.ReleaseUpdateInfo
 import com.prismpdf.studio.ui.components.ToolIconBadge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     settings: AppSettings,
     capabilities: GlassCapabilities,
+    protectedCachePaths: Set<String> = emptySet(),
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onOpenAppearance: () -> Unit,
     onRestoreDefaultQuickTools: () -> Unit,
@@ -209,8 +213,12 @@ fun SettingsSheet(
                         .weight(1f)
                         .height(PrismSpacing.minTouchTarget),
                     onClick = {
-                        val freed = FileHelpers.clearCache(context)
-                        cacheMessage = "Cleared ${FileHelpers.formatBytes(freed)} of cached temp files."
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) {
+                                FileHelpers.clearCache(context, excludePaths = protectedCachePaths)
+                            }
+                            cacheMessage = "Cleared ${FileHelpers.formatBytes(freed)} of cached temp files."
+                        }
                     }
                 ) {
                     Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -291,6 +299,7 @@ fun SettingsSheet(
                                             context = context,
                                             downloadUrl = info.apkDownloadUrl,
                                             apkName = info.apkName,
+                                            sha256Url = info.sha256DownloadUrl,
                                             onProgress = { downloadProgress = it }
                                         ).onFailure {
                                             updateError = it.message ?: "APK download failed."
@@ -331,6 +340,16 @@ private fun SettingToggleRow(
             Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.textSecondary,
+                uncheckedTrackColor = colors.surface,
+                uncheckedBorderColor = colors.hairline
+            )
+        )
     }
 }

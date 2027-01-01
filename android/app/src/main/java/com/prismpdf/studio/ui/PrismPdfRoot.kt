@@ -2,6 +2,7 @@ package com.prismpdf.studio.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.prismpdf.studio.IncomingSharePayload
+import com.prismpdf.studio.PrismPdfApp
 import com.prismpdf.studio.core.glass.GlassCapabilities
 import com.prismpdf.studio.core.theme.PrismMotion
 import com.prismpdf.studio.core.theme.PrismPdfTheme
@@ -60,6 +63,7 @@ import com.prismpdf.studio.data.HistoryEntry
 import com.prismpdf.studio.data.PdfEditOp
 import com.prismpdf.studio.data.PdfToolSpec
 import com.prismpdf.studio.data.RecentFileEntry
+import com.prismpdf.studio.data.ToolCatalog
 import com.prismpdf.studio.data.ToolWorkspace
 import com.prismpdf.studio.pdf.PdfBoxEngine
 import com.prismpdf.studio.pdf.PdfRenderEngine
@@ -72,6 +76,7 @@ import com.prismpdf.studio.ui.settings.AppearanceScreen
 import com.prismpdf.studio.ui.settings.SettingsSheet
 import com.prismpdf.studio.ui.tools.ToolWorkspaceScreen
 import com.prismpdf.studio.ui.tools.ToolsHubScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,7 +99,8 @@ sealed interface AppRoute {
         val sourceUriString: String,
         val initialPage: Int,
         val initialOps: List<PdfEditOp> = emptyList(),
-        val openInTextEditMode: Boolean = false
+        val openInTextEditMode: Boolean = false,
+        val openInSignMode: Boolean = false
     ) : AppRoute
 
     data class Tool(
@@ -113,8 +119,8 @@ sealed interface AppRoute {
 @Composable
 fun PrismPdfRoot(
     isTabletWidth: Boolean,
-    incomingUri: Uri?,
-    onIncomingUriConsumed: () -> Unit
+    incomingShare: IncomingSharePayload?,
+    onIncomingShareConsumed: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -145,6 +151,7 @@ fun PrismPdfRoot(
     var lastOpenedName by rememberSaveable { mutableStateOf("") }
     var lastOpenedUri by rememberSaveable { mutableStateOf("") }
     var openNextInEditMode by remember { mutableStateOf(false) }
+    var openNextInSignMode by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var pendingJournals by remember { mutableStateOf<List<DocumentJournal>>(emptyList()) }
 
@@ -163,8 +170,11 @@ fun PrismPdfRoot(
         refreshJournals()
         if (lastOpenedPath.isNotBlank() && route is AppRoute.MainShell) {
             val f = File(lastOpenedPath)
-            if (f.exists()) {
-                val journal = editJournal.read(lastOpenedUri.ifBlank { lastOpenedPath })
+            val exists = withContext(Dispatchers.IO) { f.exists() }
+            if (exists) {
+                val journal = withContext(Dispatchers.IO) {
+                    editJournal.read(lastOpenedUri.ifBlank { lastOpenedPath })
+                }
                 route = AppRoute.Reader(
                     filePath = f.absolutePath,
                     displayName = lastOpenedName.ifBlank { f.name },
@@ -177,7 +187,7 @@ fun PrismPdfRoot(
     }
 
     suspend fun openUriAsReader(uri: Uri) {
-        runCatching {
+        try {
             val display = FileHelpers.getDisplayName(context, uri)
             val cached = withContext(Dispatchers.IO) {
                 runCatching {
@@ -188,11 +198,30 @@ fun PrismPdfRoot(
                 }
                 FileHelpers.copyUriToCache(context, uri, subdir = "docs", preferredName = display)
             }
-            val pageCount = runCatching {
-                PdfRenderEngine(cached, lowMemoryMode = true).use { eng ->
-                    eng.open().getOrDefault(0)
+            val openResult = PdfRenderEngine(cached, lowMemoryMode = true).use { eng ->
+                eng.open()
+            }
+            val pageCount = if (openResult.isSuccess) {
+                openResult.getOrDefault(0)
+            } else {
+                val err = openResult.exceptionOrNull()
+                if (err is CancellationException) throw err
+                val isProtected = err is SecurityException ||
+                    withContext(Dispatchers.IO) {
+                        (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                        PdfBoxEngine.isPasswordProtected(cached)
+                    }
+                if (!isProtected) {
+                    withContext(Dispatchers.IO) { runCatching { cached.delete() } }
+                    openNextInEditMode = false
+                    openNextInSignMode = false
+                    showToast("Couldn't open \"$display\" — the file appears corrupted or isn't a valid PDF.")
+                    return
                 }
-            }.getOrDefault(0)
+                0
+            }
+            val startEdit = openNextInEditMode
+            val startSign = openNextInSignMode
             store.recordRecent(
                 RecentFileEntry(
                     uriString = uri.toString(),
@@ -201,36 +230,48 @@ fun PrismPdfRoot(
                     sizeBytes = cached.length(),
                     pageCount = pageCount
                 ),
-                actionLabel = if (openNextInEditMode) "Edited" else "Opened"
+                actionLabel = when {
+                    startSign -> "Signed"
+                    startEdit -> "Edited"
+                    else -> "Opened"
+                }
             )
             lastOpenedPath = cached.absolutePath
             lastOpenedName = display
             lastOpenedUri = uri.toString()
-            val journal = editJournal.read(uri.toString())
-            val startEdit = openNextInEditMode
+            val journal = withContext(Dispatchers.IO) { editJournal.read(uri.toString()) }
             openNextInEditMode = false
+            openNextInSignMode = false
             route = AppRoute.Reader(
                 filePath = cached.absolutePath,
                 displayName = display,
                 sourceUriString = uri.toString(),
                 initialPage = 0,
                 initialOps = journal?.ops.orEmpty(),
-                openInTextEditMode = startEdit
+                openInTextEditMode = startEdit,
+                openInSignMode = startSign
             )
-        }.onFailure {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
             openNextInEditMode = false
+            openNextInSignMode = false
             showToast("Couldn't open this file. Try selecting another PDF.")
         }
     }
 
     fun openRecentEntry(entry: RecentFileEntry) {
         scope.launch {
-            val cached = entry.cachedPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+            val cached = withContext(Dispatchers.IO) {
+                entry.cachedPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+            }
             if (cached != null) {
                 lastOpenedPath = cached.absolutePath
                 lastOpenedName = entry.name
                 lastOpenedUri = entry.uriString
-                val journal = editJournal.read(entry.uriString.ifBlank { cached.absolutePath })
+                val journal = withContext(Dispatchers.IO) {
+                    editJournal.read(entry.uriString.ifBlank { cached.absolutePath })
+                }
                 store.recordRecent(entry.copy(lastOpenedMs = System.currentTimeMillis()), actionLabel = "Opened")
                 route = AppRoute.Reader(
                     filePath = cached.absolutePath,
@@ -240,7 +281,9 @@ fun PrismPdfRoot(
                     initialOps = journal?.ops.orEmpty()
                 )
             } else if (entry.uriString.isNotBlank()) {
-                openUriAsReader(Uri.parse(entry.uriString))
+                val parsed = runCatching { entry.uriString.toUri() }.getOrNull()
+                if (parsed != null) openUriAsReader(parsed)
+                else showToast("Invalid document link.")
             } else {
                 showToast("File is no longer available locally.")
             }
@@ -257,10 +300,44 @@ fun PrismPdfRoot(
         }
     }
 
-    LaunchedEffect(incomingUri) {
-        if (incomingUri != null) {
-            openUriAsReader(incomingUri)
-            onIncomingUriConsumed()
+    LaunchedEffect(incomingShare) {
+        val payload = incomingShare ?: return@LaunchedEffect
+        onIncomingShareConsumed()
+        // Launch in composition scope so clearing incomingShare cannot cancel IO import mid-flight.
+        scope.launch {
+            val isImages = payload.mimeType.startsWith("image/") ||
+                payload.uris.all { u ->
+                    runCatching { context.contentResolver.getType(u) }.getOrNull()?.startsWith("image/") == true
+                }
+            when {
+                isImages -> {
+                    val cachedImages = withContext(Dispatchers.IO) {
+                        payload.uris.mapNotNull { u ->
+                            runCatching { FileHelpers.copyUriToCache(context, u, subdir = "docs") }.getOrNull()
+                        }
+                    }
+                    val imgTool = ToolCatalog.BY_ID["jpg-to-pdf"]
+                    if (imgTool != null && cachedImages.isNotEmpty()) {
+                        route = AppRoute.Tool(tool = imgTool, initialFiles = cachedImages)
+                    } else {
+                        showToast("Couldn't import shared image(s).")
+                    }
+                }
+                payload.uris.size > 1 -> {
+                    val cachedPdfs = withContext(Dispatchers.IO) {
+                        payload.uris.mapNotNull { u ->
+                            runCatching { FileHelpers.copyUriToCache(context, u, subdir = "docs") }.getOrNull()
+                        }
+                    }
+                    val mergeTool = ToolCatalog.BY_ID["merge-pdf"]
+                    if (mergeTool != null && cachedPdfs.isNotEmpty()) {
+                        route = AppRoute.Tool(tool = mergeTool, initialFiles = cachedPdfs)
+                    } else {
+                        showToast("Couldn't import shared PDFs.")
+                    }
+                }
+                payload.uris.size == 1 -> openUriAsReader(payload.uris.first())
+            }
         }
     }
 
@@ -269,6 +346,7 @@ fun PrismPdfRoot(
             scope.launch { openUriAsReader(uri) }
         } else {
             openNextInEditMode = false
+            openNextInSignMode = false
         }
     }
 
@@ -276,10 +354,12 @@ fun PrismPdfRoot(
         when (tool.workspace) {
             ToolWorkspace.EDITOR -> {
                 openNextInEditMode = true
+                openNextInSignMode = false
                 openPdfLauncher.launch(arrayOf("application/pdf"))
             }
             ToolWorkspace.FILL_SIGN -> {
                 openNextInEditMode = false
+                openNextInSignMode = true
                 openPdfLauncher.launch(arrayOf("application/pdf"))
             }
             else -> {
@@ -434,13 +514,17 @@ fun PrismPdfRoot(
                                                 initialOps = journal.ops
                                             )
                                         } else {
-                                            editJournal.clear(journal.docKey)
-                                            refreshJournals()
+                                            scope.launch(Dispatchers.IO) {
+                                                editJournal.clear(journal.docKey)
+                                                refreshJournals()
+                                            }
                                         }
                                     },
                                     onDiscardJournal = { journal ->
-                                        editJournal.clear(journal.docKey)
-                                        refreshJournals()
+                                        scope.launch(Dispatchers.IO) {
+                                            editJournal.clear(journal.docKey)
+                                            refreshJournals()
+                                        }
                                     },
                                     onSelectTool = ::launchTool,
                                     onOpenAllTools = {
@@ -578,6 +662,7 @@ fun PrismPdfRoot(
                         editJournal = editJournal,
                         initialOps = current.initialOps,
                         startInTextEditMode = current.openInTextEditMode,
+                        startInSignMode = current.openInSignMode,
                         isTabletWidth = isTabletWidth,
                         onSaveSignature = { sig -> scope.launch { store.saveSignature(sig) } },
                         onDeleteSignature = { id -> scope.launch { store.deleteSignature(id) } },
@@ -585,8 +670,12 @@ fun PrismPdfRoot(
                             scope.launch { store.updateRecentPage(current.sourceUriString, current.filePath, page) }
                         },
                         onDocumentReplaced = { file, name ->
+                            val oldPath = lastOpenedPath
                             lastOpenedPath = file.absolutePath
                             lastOpenedName = name
+                            scope.launch {
+                                store.replaceRecentFile(oldPath, current.sourceUriString, file, name)
+                            }
                         },
                         onClose = {
                             lastOpenedPath = ""
@@ -602,8 +691,29 @@ fun PrismPdfRoot(
                     ToolWorkspaceScreen(
                         tool = current.tool,
                         initialFiles = current.initialFiles,
+                        onToolCompleted = { results ->
+                            scope.launch {
+                                results.firstOrNull()?.let { firstOut ->
+                                    val cleanName = FileHelpers.stripCacheHashPrefix(firstOut.name)
+                                    val pages = if (firstOut.extension.lowercase() == "pdf") {
+                                        runCatching { PdfRenderEngine(firstOut, lowMemoryMode = true).use { it.open().getOrDefault(0) } }.getOrDefault(0)
+                                    } else 0
+                                    store.recordHistoryAction(
+                                        HistoryEntry(
+                                            id = "",
+                                            name = cleanName,
+                                            cachedPath = firstOut.absolutePath,
+                                            actionLabel = current.tool.name,
+                                            sizeBytes = firstOut.length(),
+                                            pageCount = pages
+                                        )
+                                    )
+                                }
+                            }
+                        },
                         onOpenInReader = { file, name ->
                             scope.launch {
+                                val cleanName = FileHelpers.stripCacheHashPrefix(name)
                                 val count = runCatching {
                                     PdfRenderEngine(file, lowMemoryMode = true).use { it.open().getOrDefault(0) }
                                 }.getOrDefault(0)
@@ -611,16 +721,16 @@ fun PrismPdfRoot(
                                     RecentFileEntry(
                                         uriString = "",
                                         cachedPath = file.absolutePath,
-                                        name = name,
+                                        name = cleanName,
                                         sizeBytes = file.length(),
                                         pageCount = count
                                     ),
                                     actionLabel = current.tool.name
                                 )
                                 lastOpenedPath = file.absolutePath
-                                lastOpenedName = name
+                                lastOpenedName = cleanName
                                 lastOpenedUri = ""
-                                route = AppRoute.Reader(file.absolutePath, name, "", 0)
+                                route = AppRoute.Reader(file.absolutePath, cleanName, "", 0)
                             }
                         },
                         onClose = {
@@ -636,6 +746,7 @@ fun PrismPdfRoot(
             SettingsSheet(
                 settings = appState.settings,
                 capabilities = glassCaps,
+                protectedCachePaths = setOfNotNull(lastOpenedPath.takeIf { it.isNotBlank() }),
                 onUpdateSettings = { transform -> scope.launch { store.updateSettings(transform) } },
                 onOpenAppearance = { route = AppRoute.Appearance },
                 onRestoreDefaultQuickTools = {

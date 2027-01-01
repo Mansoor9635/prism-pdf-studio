@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -153,8 +154,8 @@ fun ReaderNavigatorContent(
     onRotatePage: (Int) -> Unit,
     onDeletePage: (Int) -> Unit,
     onDeleteJournalAnnotation: (String) -> Unit,
-    onClose: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null
 ) {
     val colors = PrismTheme.colors
     Column(modifier = modifier.padding(horizontal = PrismSpacing.screen)) {
@@ -177,11 +178,11 @@ fun ReaderNavigatorContent(
             }
         }
         Spacer(Modifier.height(PrismSpacing.xs))
-        Row(
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
         ) {
-            ReaderSheetTab.entries.forEach { tab ->
+            items(ReaderSheetTab.entries, key = { it.name }) { tab ->
                 PrismFilterChip(
                     selected = activeTab == tab,
                     onClick = { onSelectTab(tab) },
@@ -428,27 +429,36 @@ private fun PageThumbnailTile(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (selected) colors.accent else colors.textSecondary
             )
-            Row {
-                Icon(
-                    Icons.Rounded.RotateRight,
-                    contentDescription = "Rotate page ${pageIndex + 1}",
-                    tint = colors.textSecondary,
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
                     modifier = Modifier
-                        .size(20.dp)
-                        .clickable(onClick = onRotate)
-                        .padding(1.dp)
-                )
-                if (onDelete != null) {
-                    Spacer(Modifier.width(4.dp))
+                        .size(34.dp)
+                        .clip(PrismShapes.control)
+                        .clickable(onClick = onRotate),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete page ${pageIndex + 1}",
-                        tint = colors.danger.copy(alpha = 0.85f),
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(onClick = onDelete)
-                            .padding(1.dp)
+                        Icons.Rounded.RotateRight,
+                        contentDescription = "Rotate page ${pageIndex + 1}",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
+                }
+                if (onDelete != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(PrismShapes.control)
+                            .clickable(onClick = onDelete),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete page ${pageIndex + 1}",
+                            tint = colors.danger.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

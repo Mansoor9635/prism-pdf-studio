@@ -23,7 +23,7 @@ object OfficeWriters {
                 '"' -> append("&quot;")
                 '\'' -> append("&apos;")
                 '\t', '\n', '\r' -> append(c)
-                else -> if (c.code >= 0x20) append(c)
+                else -> if (c.code in 0x20..0xD7FF || c.code in 0xE000..0xFFFD) append(c)
             }
         }
     }
@@ -195,7 +195,7 @@ object OfficeWriters {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">$presRels</Relationships>"""
             )
             slides.forEachIndexed { idx, txt ->
-                val paragraphs = txt.lines().take(24).joinToString("") { line ->
+                val paragraphs = txt.lines().joinToString("") { line ->
                     "<a:p><a:r><a:rPr sz=\"1800\"/><a:t>${xmlEscape(line)}</a:t></a:r></a:p>"
                 }.ifBlank { "<a:p><a:r><a:t>Page ${idx + 1}</a:t></a:r></a:p>" }
                 zos.putXml(
@@ -220,15 +220,43 @@ object OfficeWriters {
         return outFile
     }
 
-    /** Extracts clean plain text paragraphs from a `.docx` or plain text file for offline Word->PDF. */
+    private const val MAX_DOCX_XML_BYTES = 8 * 1024 * 1024
+
+    /** Extracts clean plain text paragraphs from a `.docx` or plain text file for offline Word->PDF (ZIP-bomb safe). */
     fun extractTextFromDocxOrTxt(file: File): List<String> {
         if (file.extension.lowercase() in listOf("txt", "md", "rtf", "csv")) {
-            return file.readLines(Charsets.UTF_8)
+            val bytes = file.inputStream().use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (total < MAX_DOCX_XML_BYTES) {
+                    val n = input.read(buf, 0, minOf(buf.size, MAX_DOCX_XML_BYTES - total))
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8).lines()
         }
         return runCatching {
             ZipFile(file).use { zip ->
-                val entry = zip.getEntry("word/document.xml") ?: return@use listOf(file.readText())
-                val xml = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+                val entry = zip.getEntry("word/document.xml")
+                    ?: return@use listOf("Invalid .docx file: missing word/document.xml.")
+                val xmlBytes = zip.getInputStream(entry).use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_DOCX_XML_BYTES) error("Document XML exceeds 8 MB safety limit.")
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                val xml = String(xmlBytes, Charsets.UTF_8)
                 xml.replace(Regex("</w:p>"), "\n")
                     .replace(Regex("<w:tab/>"), "    ")
                     .replace(Regex("<[^>]+>"), "")

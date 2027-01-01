@@ -185,12 +185,12 @@ fun ToolIconBadge(
 fun DocumentListRow(
     entry: RecentFileEntry,
     onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
     onRename: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
-    badgeLabel: String? = null,
-    modifier: Modifier = Modifier
+    badgeLabel: String? = null
 ) {
     val context = LocalContext.current
     val colors = PrismTheme.colors

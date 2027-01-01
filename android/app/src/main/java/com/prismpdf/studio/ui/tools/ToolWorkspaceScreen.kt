@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.prismpdf.studio.PrismPdfApp
 import com.prismpdf.studio.core.glass.PrismCard
 import com.prismpdf.studio.core.glass.PrismPrimaryButton
 import com.prismpdf.studio.ui.components.PrismFilterChip
@@ -78,9 +79,12 @@ import com.prismpdf.studio.pdf.PdfMetadataInfo
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /**
  * Unified reusable workspace covering all standalone, visual, and batch PDF tools offline.
@@ -91,6 +95,7 @@ import java.io.File
 fun ToolWorkspaceScreen(
     tool: PdfToolSpec,
     initialFiles: List<File> = emptyList(),
+    onToolCompleted: (List<File>) -> Unit = {},
     onOpenInReader: (File, String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -146,6 +151,7 @@ fun ToolWorkspaceScreen(
     var metaAuthor by remember { mutableStateOf("") }
     var metaSubject by remember { mutableStateOf("") }
     var formFieldName by remember { mutableStateOf("FullName") }
+    var formPageNum by remember { mutableStateOf("1") }
     var saveTargetFile by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(tool.id, selectedFiles.size) {
@@ -186,24 +192,34 @@ fun ToolWorkspaceScreen(
     val pickMultiple = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
+                val failed = mutableListOf<String>()
                 uris.forEach { uri ->
-                    runCatching { FileHelpers.copyUriToCache(context, uri, subdir = "docs") }
-                        .onSuccess { selectedFiles.add(it) }
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            FileHelpers.copyUriToCache(context, uri, subdir = "docs")
+                        }
+                    }.onSuccess { selectedFiles.add(it) }
+                        .onFailure { failed.add(it.message ?: "unreadable file") }
+                }
+                if (failed.isNotEmpty()) {
+                    errorMessage = "Could not import ${failed.size} file(s): ${failed.first()}"
                 }
             }
         }
     }
 
     val saveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("*/*")
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { destUri ->
         val src = saveTargetFile ?: outputFiles.firstOrNull()
         if (destUri != null && src != null) {
             scope.launch {
                 runCatching {
-                    FileHelpers.copyFileToUri(context, src, destUri)
-                    statusMessage = "Saved ${src.name} to device."
-                }.onFailure { errorMessage = it.message }
+                    withContext(Dispatchers.IO) {
+                        FileHelpers.copyFileToUri(context, src, destUri)
+                    }
+                    statusMessage = "Saved ${FileHelpers.stripCacheHashPrefix(src.name)} to device."
+                }.onFailure { errorMessage = it.message ?: "Failed to save file." }
             }
         }
     }
@@ -238,11 +254,45 @@ fun ToolWorkspaceScreen(
         return out.distinct()
     }
 
+    fun cleanBase(file: File): String =
+        FileHelpers.sanitizeFilename(FileHelpers.stripCacheHashPrefix(file.nameWithoutExtension)).removeSuffix(".pdf")
+
+    fun cleanFile(file: File): String =
+        FileHelpers.sanitizeFilename(FileHelpers.stripCacheHashPrefix(file.name))
+
     fun runTool() {
         val needsFile = tool.id != "html-to-pdf"
         if (needsFile && selectedFiles.isEmpty()) {
             errorMessage = "Please select at least one input file first."
             return
+        }
+        if (needsFile && selectedFiles.any { !it.exists() }) {
+            errorMessage = "One or more selected files are no longer available. Please pick them again."
+            return
+        }
+        when (tool.id) {
+            "encrypt-pdf" -> if (password.isBlank()) {
+                errorMessage = "Enter a password to protect the PDF."
+                return
+            }
+            "split-pdf-by-text" -> if (splitPattern.isBlank() || runCatching { Regex(splitPattern) }.isFailure) {
+                errorMessage = "Enter a valid keyword or regular expression pattern."
+                return
+            }
+            "delete-pdf-pages", "extract-pdf-pages", "organize-pdf" -> if (parseOneBasedIndices(pageRangeText).isEmpty()) {
+                errorMessage = "Enter valid page numbers or ranges (for example: 1,3-5)."
+                return
+            }
+            "pdf-bookmarks" -> {
+                val parsedCount = bookmarkLines.lines().count { line ->
+                    val parts = line.split(':', limit = 2)
+                    parts.size == 2 && parts[0].trim().isNotEmpty() && (parts[1].trim().toIntOrNull() ?: 0) >= 1
+                }
+                if (parsedCount == 0) {
+                    errorMessage = "Enter at least one bookmark line in Title:Page format (for example: Intro:1)."
+                    return
+                }
+            }
         }
         errorMessage = null
         statusMessage = null
@@ -251,6 +301,9 @@ fun ToolWorkspaceScreen(
         progress = 0.08f
         activeJob = scope.launch {
             runCatching {
+                withContext(Dispatchers.IO) {
+                    (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                }
                 val outDir = FileHelpers.outputDir(context)
                 val stamp = System.currentTimeMillis() % 100000
                 val first = selectedFiles.firstOrNull()
@@ -264,7 +317,7 @@ fun ToolWorkspaceScreen(
                     "organize-pdf" -> listOf(
                         PdfBoxEngine.organizePages(
                             first!!,
-                            parseOneBasedIndices(pageRangeText).ifEmpty { listOf(0) },
+                            parseOneBasedIndices(pageRangeText),
                             mapOf(),
                             File(outDir, "organized_$stamp.pdf")
                         )
@@ -279,7 +332,7 @@ fun ToolWorkspaceScreen(
                     "extract-pdf-pages" -> listOf(
                         PdfBoxEngine.extractPages(
                             first!!,
-                            parseOneBasedIndices(pageRangeText).ifEmpty { listOf(0) },
+                            parseOneBasedIndices(pageRangeText),
                             File(outDir, "extracted_$stamp.pdf")
                         )
                     )
@@ -295,10 +348,10 @@ fun ToolWorkspaceScreen(
                     )
                     "split-pdf-by-text" -> PdfBoxEngine.splitByText(first!!, splitPattern, File(outDir, "bytext_$stamp"))
                     "compress-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.compressOrGrayscale(f, File(outDir, "cmp_${f.name}"), quality.toInt(), dpi.toInt(), grayscale)
+                        PdfBoxEngine.compressOrGrayscale(f, File(outDir, "cmp_${cleanFile(f)}"), quality.toInt(), dpi.toInt(), grayscale)
                     }
                     "deskew-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.deskewPdf(f, File(outDir, "deskew_${f.name}"), skewAngle)
+                        PdfBoxEngine.deskewPdf(f, File(outDir, "deskew_${cleanFile(f)}"), skewAngle)
                     }
                     "ocr-pdf" -> {
                         val ocr = MlKitOcrEngine.runOcrOnPdfOrImages(
@@ -310,88 +363,94 @@ fun ToolWorkspaceScreen(
                         listOf(ocr.searchablePdf, ocr.textFile)
                     }
                     "encrypt-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.encryptPdf(f, File(outDir, "protected_${f.name}"), password, password, allowPrint, allowCopy)
+                        PdfBoxEngine.encryptPdf(f, File(outDir, "protected_${cleanFile(f)}"), password, password, allowPrint, allowCopy)
                     }
                     "unlock-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.unlockPdf(f, File(outDir, "unlocked_${f.name}"), password)
+                        PdfBoxEngine.unlockPdf(f, File(outDir, "unlocked_${cleanFile(f)}"), password)
                     }
                     "watermark-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.watermarkPdf(f, File(outDir, "wm_${f.name}"), watermarkText, watermarkOpacity)
+                        PdfBoxEngine.watermarkPdf(f, File(outDir, "wm_${cleanFile(f)}"), watermarkText, watermarkOpacity)
                     }
                     "flatten-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.flattenPdf(f, File(outDir, "flat_${f.name}"))
+                        PdfBoxEngine.flattenPdf(f, File(outDir, "flat_${cleanFile(f)}"))
                     }
                     "pdf-to-word" -> selectedFiles.map { f ->
-                        PdfBoxEngine.pdfToDocx(f, File(outDir, "${f.nameWithoutExtension}.docx"))
+                        PdfBoxEngine.pdfToDocx(f, File(outDir, "${cleanBase(f)}.docx"))
                     }
                     "pdf-to-excel" -> selectedFiles.map { f ->
-                        PdfBoxEngine.pdfToExcelOrCsv(f, File(outDir, "${f.nameWithoutExtension}.${if (exportCsv) "csv" else "xlsx"}"), exportCsv)
+                        PdfBoxEngine.pdfToExcelOrCsv(f, File(outDir, "${cleanBase(f)}.${if (exportCsv) "csv" else "xlsx"}"), exportCsv)
                     }
                     "pdf-to-ppt" -> selectedFiles.map { f ->
-                        PdfBoxEngine.pdfToPptx(f, File(outDir, "${f.nameWithoutExtension}.pptx"))
+                        PdfBoxEngine.pdfToPptx(f, File(outDir, "${cleanBase(f)}.pptx"))
                     }
                     "pdf-to-jpg" -> selectedFiles.flatMap { f ->
-                        PdfBoxEngine.pdfToImages(f, File(outDir, "imgs_${f.nameWithoutExtension}"), imageFormat, dpi.toInt())
+                        PdfBoxEngine.pdfToImages(f, File(outDir, "imgs_${cleanBase(f)}"), imageFormat, dpi.toInt())
                     }
                     "extract-text-from-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.pdfToTextFile(f, File(outDir, "${f.nameWithoutExtension}.txt"))
+                        PdfBoxEngine.pdfToTextFile(f, File(outDir, "${cleanBase(f)}.txt"))
                     }
                     "html-to-pdf" -> {
-                        val markup = first?.readText() ?: htmlMarkup
+                        val markup = withContext(Dispatchers.IO) {
+                            if (first != null) {
+                                if (first.length() > 4 * 1024 * 1024L) error("HTML file exceeds 4 MB safety limit.")
+                                first.readText(Charsets.UTF_8)
+                            } else htmlMarkup
+                        }
                         listOf(HtmlToPdfExporter.renderHtmlToPdf(context, markup, File(outDir, "html_$stamp.pdf")).getOrThrow())
                     }
                     "jpg-to-pdf" -> listOf(
                         PdfBoxEngine.imagesToPdf(selectedFiles.toList(), File(outDir, "images_$stamp.pdf"))
                     )
                     "word-to-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.wordOrTextToPdf(f, File(outDir, "${f.nameWithoutExtension}.pdf"))
+                        PdfBoxEngine.wordOrTextToPdf(f, File(outDir, "${cleanBase(f)}.pdf"))
                     }
                     "bates-numbering-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "bates_${f.name}"), batesPrefix = batesPrefix)
+                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "bates_${cleanFile(f)}"), batesPrefix = batesPrefix)
                     }
                     "pdf-bookmarks" -> {
                         val items = bookmarkLines.lines().mapNotNull { line ->
                             val parts = line.split(':', limit = 2)
-                            if (parts.size == 2) {
-                                BookmarkItem(parts[0].trim(), (parts[1].trim().toIntOrNull() ?: 1) - 1)
+                            val pg = if (parts.size == 2) parts[1].trim().toIntOrNull() else null
+                            if (parts.size == 2 && parts[0].trim().isNotEmpty() && pg != null && pg >= 1) {
+                                BookmarkItem(parts[0].trim(), pg - 1)
                             } else null
                         }
-                        listOf(PdfBoxEngine.writeBookmarks(first!!, items, File(outDir, "bookmarked_${first.name}")))
+                        listOf(PdfBoxEngine.writeBookmarks(first!!, items, File(outDir, "bookmarked_${cleanFile(first)}")))
                     }
                     "crop-pdf" -> listOf(
-                        PdfBoxEngine.cropPdf(first!!, cropMarginPt, File(outDir, "cropped_${first.name}"))
+                        PdfBoxEngine.cropPdf(first!!, cropMarginPt, File(outDir, "cropped_${cleanFile(first)}"))
                     )
                     "edit-pdf-metadata" -> listOf(
                         PdfBoxEngine.writeMetadata(
                             first!!,
                             PdfMetadataInfo(metaTitle, metaAuthor, metaSubject),
-                            File(outDir, "meta_${first.name}")
+                            File(outDir, "meta_${cleanFile(first)}")
                         )
                     )
                     "extract-images-from-pdf" -> PdfBoxEngine.extractEmbeddedImages(first!!, File(outDir, "emb_$stamp"))
                     "flip-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.flipPdf(f, flipH, flipV, File(outDir, "flip_${f.name}"))
+                        PdfBoxEngine.flipPdf(f, flipH, flipV, File(outDir, "flip_${cleanFile(f)}"))
                     }
                     "grayscale-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.compressOrGrayscale(f, File(outDir, "gray_${f.name}"), quality = 80, dpi = 130, grayscale = true)
+                        PdfBoxEngine.compressOrGrayscale(f, File(outDir, "gray_${cleanFile(f)}"), quality = 80, dpi = 130, grayscale = true)
                     }
                     "header-footer-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "hf_${f.name}"), headerText = headerText, footerText = footerText)
+                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "hf_${cleanFile(f)}"), headerText = headerText, footerText = footerText)
                     }
                     "n-up-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.nUpImpose(f, nUpCount, File(outDir, "nup_${f.name}"))
+                        PdfBoxEngine.nUpImpose(f, nUpCount, File(outDir, "nup_${cleanFile(f)}"))
                     }
                     "page-numbers-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "num_${f.name}"), footerText = "Page {page} of {total}")
+                        PdfBoxEngine.stampHeaderFooterOrNumbers(f, File(outDir, "num_${cleanFile(f)}"), footerText = "Page {page} of {total}")
                     }
                     "rename-pdf" -> selectedFiles.map { f ->
                         PdfBoxEngine.renameFromFirstLine(f, File(outDir, "renamed_$stamp"))
                     }
                     "repair-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.repairPdf(f, File(outDir, "repaired_${f.name}"))
+                        PdfBoxEngine.repairPdf(f, File(outDir, "repaired_${cleanFile(f)}"))
                     }
                     "resize-pdf" -> selectedFiles.map { f ->
-                        PdfBoxEngine.resizePdf(f, resizePreset, cropMarginPt, File(outDir, "resized_${f.name}"))
+                        PdfBoxEngine.resizePdf(f, resizePreset, cropMarginPt, File(outDir, "resized_${cleanFile(f)}"))
                     }
                     "rotate-pdf-pages" -> listOf(
                         PdfBoxEngine.rotatePages(
@@ -399,24 +458,33 @@ fun ToolWorkspaceScreen(
                             rotateDeg,
                             rotateScope,
                             parseOneBasedIndices(pageRangeText).toSet(),
-                            File(outDir, "rotated_${first.name}")
+                            File(outDir, "rotated_${cleanFile(first)}")
                         )
                     )
                     "delete-pdf-annotations" -> selectedFiles.map { f ->
-                        PdfBoxEngine.removeAnnotations(f, File(outDir, "clean_${f.name}"))
+                        PdfBoxEngine.removeAnnotations(f, File(outDir, "clean_${cleanFile(f)}"))
                     }
                     "pdf-forms" -> listOf(
                         PdfBoxEngine.addFormField(
                             first!!,
-                            FormFieldSpec(0, formFieldName, 0.1f, 0.2f, 0.45f, 0.055f),
-                            File(outDir, "form_${first.name}")
+                            FormFieldSpec((formPageNum.toIntOrNull() ?: 1).coerceAtLeast(1) - 1, formFieldName, 0.1f, 0.2f, 0.45f, 0.055f),
+                            File(outDir, "form_${cleanFile(first)}")
                         )
                     )
-                    else -> listOf(first!!)
+                    else -> error("Tool '${tool.id}' is not supported.")
                 }
-                outputFiles.addAll(results)
-                progress = 1f
-                statusMessage = "Done — created ${results.size} file${if (results.size == 1) "" else "s"} offline."
+                if (results.isEmpty()) {
+                    statusMessage = if (tool.id == "extract-images-from-pdf") {
+                        "No embedded images were found in this PDF."
+                    } else {
+                        "Finished, but no output files were produced."
+                    }
+                } else {
+                    outputFiles.addAll(results)
+                    progress = 1f
+                    statusMessage = "Done — created ${results.size} file${if (results.size == 1) "" else "s"} offline."
+                    onToolCompleted(results)
+                }
             }.onFailure { err ->
                 if (err is CancellationException) {
                     statusMessage = "Cancelled."
@@ -505,7 +573,7 @@ fun ToolWorkspaceScreen(
                                 Icon(Icons.Rounded.Description, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(file.name, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(FileHelpers.stripCacheHashPrefix(file.name), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(FileHelpers.formatBytes(file.length()), style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
                                 }
                                 Icon(
@@ -583,7 +651,7 @@ fun ToolWorkspaceScreen(
                             }
                         }
                         "deskew-pdf" -> {
-                            Text("Straighten angle: ${String.format("%.1f", skewAngle)}°", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            Text("Straighten angle: ${String.format(Locale.US, "%.1f", skewAngle)}°", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
                             Slider(value = skewAngle, onValueChange = { skewAngle = it }, valueRange = -10f..10f, colors = sliderColors)
                         }
                         "encrypt-pdf", "unlock-pdf" -> {
@@ -668,6 +736,7 @@ fun ToolWorkspaceScreen(
                         }
                         "pdf-forms" -> {
                             OutlinedTextField(formFieldName, { formFieldName = it }, label = { Text("New text field name") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(formPageNum, { formPageNum = it.filter(Char::isDigit) }, label = { Text("Page number (1-based)") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                         }
                         else -> {
                             Text("Ready to process offline on this device.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
@@ -685,11 +754,20 @@ fun ToolWorkspaceScreen(
             )
 
             if (isRunning) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.accent,
-                    trackColor = colors.progressTrack
-                )
+                if (tool.id == "ocr-pdf" && progress > 0.08f) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.accent,
+                        trackColor = colors.progressTrack
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.accent,
+                        trackColor = colors.progressTrack
+                    )
+                }
             }
 
             errorMessage?.let {
@@ -739,15 +817,9 @@ fun ToolWorkspaceScreen(
                                     icon = Icons.Rounded.Share,
                                     contentDescription = "Share file",
                                     onClick = {
-                                        val mime = when (file.extension.lowercase()) {
-                                            "pdf" -> "application/pdf"
-                                            "txt" -> "text/plain"
-                                            "csv" -> "text/csv"
-                                            "jpg", "jpeg" -> "image/jpeg"
-                                            "png" -> "image/png"
-                                            else -> "*/*"
-                                        }
-                                        FileHelpers.shareFile(context, file, mime)
+                                        val mime = FileHelpers.mimeTypeForExtension(file.extension)
+                                        runCatching { FileHelpers.shareFile(context, file, mime) }
+                                            .onFailure { errorMessage = it.message ?: "Unable to share this file." }
                                     }
                                 )
                             }

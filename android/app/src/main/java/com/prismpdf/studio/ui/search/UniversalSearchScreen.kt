@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,7 +99,7 @@ fun UniversalSearchScreen(
     val matchingDocs = remember(query, recents) {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) emptyList()
-        else recents.filter { it.name.lowercase().contains(needle) }
+        else recents.filter { it.name.lowercase().contains(needle) }.distinctBy { "${it.uriString}|${it.cachedPath}" }
     }
 
     val suggestions = listOf("Reduce size", "Combine PDFs", "Add signature", "Remove pages", "Lock document", "Pictures to PDF")
@@ -203,8 +204,10 @@ fun UniversalSearchScreen(
                                 recentSearches.forEach { term ->
                                     AssistChip(
                                         onClick = { query = term },
-                                        label = { Text(term) },
-                                        leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                        label = { Text(term, color = colors.textPrimary) },
+                                        leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp)) },
+                                        colors = AssistChipDefaults.assistChipColors(containerColor = colors.surface),
+                                        border = AssistChipDefaults.assistChipBorder(enabled = true, borderColor = colors.hairline)
                                     )
                                 }
                             }
@@ -226,7 +229,9 @@ fun UniversalSearchScreen(
                                         query = term
                                         onRecordSearch(term)
                                     },
-                                    label = { Text(term) }
+                                    label = { Text(term, color = colors.textPrimary) },
+                                    colors = AssistChipDefaults.assistChipColors(containerColor = colors.surface),
+                                    border = AssistChipDefaults.assistChipBorder(enabled = true, borderColor = colors.hairline)
                                 )
                             }
                         }

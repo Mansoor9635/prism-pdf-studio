@@ -10,6 +10,7 @@ import java.security.MessageDigest
  * Works identically on JVM unit tests (accepts any directory).
  */
 class EditJournal(private val baseDir: File) {
+    private val lock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -22,31 +23,50 @@ class EditJournal(private val baseDir: File) {
     private fun journalFile(docKey: String): File =
         File(baseDir, "${hashKey(docKey)}.json")
 
-    fun write(journal: DocumentJournal) {
+    fun write(journal: DocumentJournal) = synchronized(lock) {
         baseDir.mkdirs()
         val target = journalFile(journal.docKey)
         val tmp = File(baseDir, "${target.name}.tmp")
-        tmp.writeText(json.encodeToString(journal))
-        if (target.exists()) target.delete()
-        if (!tmp.renameTo(target)) {
-            target.writeText(tmp.readText())
+        val bak = File(baseDir, "${target.name}.bak")
+        try {
+            tmp.writeText(json.encodeToString(journal))
+            if (target.exists() && target.length() > 0L) {
+                runCatching { target.copyTo(bak, overwrite = true) }
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
             tmp.delete()
+            throw t
         }
     }
 
-    fun read(docKey: String): DocumentJournal? {
+    fun read(docKey: String): DocumentJournal? = synchronized(lock) {
         val target = journalFile(docKey)
-        if (!target.exists()) return null
-        return runCatching {
-            json.decodeFromString<DocumentJournal>(target.readText())
-        }.getOrNull()
+        val bak = File(baseDir, "${target.name}.bak")
+        listOf(target, bak).forEach { candidate ->
+            if (candidate.exists() && candidate.length() > 0L) {
+                val parsed = runCatching {
+                    json.decodeFromString<DocumentJournal>(candidate.readText())
+                }.getOrNull()
+                if (parsed != null) return parsed
+            }
+        }
+        null
     }
 
-    fun clear(docKey: String) {
-        journalFile(docKey).delete()
+    fun clear(docKey: String) = synchronized(lock) {
+        val target = journalFile(docKey)
+        target.delete()
+        File(baseDir, "${target.name}.tmp").delete()
+        File(baseDir, "${target.name}.bak").delete()
     }
 
-    fun listPending(): List<DocumentJournal> =
+    fun listPending(): List<DocumentJournal> = synchronized(lock) {
+        // Clean stray interrupted temp files
+        baseDir.listFiles { f -> f.extension == "tmp" }?.forEach { it.delete() }
         baseDir.listFiles { f -> f.extension == "json" }
             ?.mapNotNull { file ->
                 runCatching { json.decodeFromString<DocumentJournal>(file.readText()) }.getOrNull()
@@ -54,6 +74,7 @@ class EditJournal(private val baseDir: File) {
             ?.filter { it.ops.isNotEmpty() }
             ?.sortedByDescending { it.updatedAtMs }
             .orEmpty()
+    }
 
     companion object {
         fun hashKey(key: String): String {

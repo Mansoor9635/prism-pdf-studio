@@ -336,16 +336,25 @@ fun PageEditOverlayCanvas(
                     )
                 }
                 EditOpKind.INK, EditOpKind.SIGNATURE -> {
-                    if (op.points.size >= 2) {
-                        val path = Path().apply {
-                            moveTo(op.points.first().x * w, op.points.first().y * h)
-                            op.points.drop(1).forEach { pt -> lineTo(pt.x * w, pt.y * h) }
+                    val allStrokes: List<List<PointNorm>> = when {
+                        op.strokes.isNotEmpty() -> op.strokes
+                        op.points.size >= 2 -> listOf(op.points)
+                        else -> emptyList()
+                    }
+                    if (allStrokes.isNotEmpty()) {
+                        allStrokes.forEach { stroke ->
+                            if (stroke.size >= 2) {
+                                val path = Path().apply {
+                                    moveTo(stroke.first().x * w, stroke.first().y * h)
+                                    stroke.drop(1).forEach { pt -> lineTo(pt.x * w, pt.y * h) }
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = col,
+                                    style = Stroke(width = op.strokeWidth * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
                         }
-                        drawPath(
-                            path = path,
-                            color = col,
-                            style = Stroke(width = op.strokeWidth * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
                     } else if (op.text.isNotBlank()) {
                         drawText(
                             textMeasurer = textMeasurer,

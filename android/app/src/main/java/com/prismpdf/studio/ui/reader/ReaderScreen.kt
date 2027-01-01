@@ -184,6 +184,7 @@ fun ReaderScreen(
     editJournal: EditJournal,
     initialOps: List<PdfEditOp>,
     startInTextEditMode: Boolean = false,
+    startInSignMode: Boolean = false,
     isTabletWidth: Boolean,
     onSaveSignature: (SavedSignature) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -215,7 +216,15 @@ fun ReaderScreen(
     }
 
     var chromeVisible by remember { mutableStateOf(true) }
-    var dockMode by remember { mutableStateOf(if (startInTextEditMode) DockMode.EDIT else DockMode.NONE) }
+    var dockMode by remember {
+        mutableStateOf(
+            when {
+                startInSignMode -> DockMode.SIGN
+                startInTextEditMode -> DockMode.EDIT
+                else -> DockMode.NONE
+            }
+        )
+    }
     var activeTool by remember { mutableStateOf(if (startInTextEditMode) ActiveTool.TEXT_EDIT else ActiveTool.VIEW) }
     var inkColor by remember { mutableLongStateOf(0xFF0A66D6L) }
     var highlightColor by remember { mutableLongStateOf(0xFFFFEB3BL) }
@@ -385,6 +394,9 @@ fun ReaderScreen(
                 runCatching {
                     val out = File(FileHelpers.outputDir(context), "edited_${FileHelpers.sanitizeFilename(displayName)}")
                     if (editOps.isNotEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                        }
                         PdfBoxEngine.applyEdits(activeFile, out, editOps.toList(), activePassword)
                     } else {
                         activeFile.copyTo(out, overwrite = true)
@@ -435,7 +447,7 @@ fun ReaderScreen(
             }
         }.onFailure { err ->
             eng.close()
-            if (err.message?.contains("password", ignoreCase = true) == true) {
+            if (err is SecurityException || err.message?.contains("password", ignoreCase = true) == true) {
                 passwordPromptVisible = true
                 isLoading = false
             } else {
@@ -453,8 +465,10 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(currentPage) {
-        onUpdateLastPage(currentPage)
         engine?.prefetch(currentPage, targetWidthPx = 1080)
+        // Debounce last-page persistence so fast scrolling through 500+ pages doesn't thrash flash storage
+        kotlinx.coroutines.delay(500L)
+        onUpdateLastPage(currentPage)
     }
 
     // Auto-hide chrome smoothly only in plain reading mode; show contextual page pill only on multi-page PDFs
@@ -656,6 +670,9 @@ fun ReaderScreen(
                                 searchJob?.cancel()
                                 isSearching = true
                                 searchJob = scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                                    }
                                     searchResults = runCatching {
                                         PdfSearchEngine.search(activeFile, searchQuery, activePassword)
                                     }.getOrDefault(emptyList())
@@ -1700,6 +1717,9 @@ fun ReaderScreen(
                 searchJob?.cancel()
                 isSearching = true
                 searchJob = scope.launch {
+                    withContext(Dispatchers.IO) {
+                        (context.applicationContext as? PrismPdfApp)?.ensurePdfBoxInitialized()
+                    }
                     searchResults = runCatching {
                         PdfSearchEngine.search(activeFile, searchQuery, activePassword)
                     }.getOrDefault(emptyList())
@@ -1747,10 +1767,9 @@ fun ReaderScreen(
             onDeleteSignature = onDeleteSignature,
             onUseSignature = { sig, shouldPersist ->
                 if (shouldPersist) onSaveSignature(sig)
-                val firstStroke = sig.pathPoints.flatten()
-                val mappedPoints = if (firstStroke.isNotEmpty()) {
-                    firstStroke.map { PointNorm(0.55f + it.x * 0.34f, 0.72f + it.y * 0.14f) }
-                } else emptyList()
+                val mappedStrokes = sig.pathPoints
+                    .filter { it.size >= 2 }
+                    .map { stroke -> stroke.map { PointNorm(0.55f + it.x * 0.34f, 0.72f + it.y * 0.14f) } }
                 pushEdit(
                     PdfEditOp(
                         id = UUID.randomUUID().toString(),
@@ -1764,7 +1783,8 @@ fun ReaderScreen(
                         fontSizeSp = 22f,
                         colorHex = sig.colorHex,
                         strokeWidth = 2.6f,
-                        points = mappedPoints
+                        points = mappedStrokes.firstOrNull().orEmpty(),
+                        strokes = mappedStrokes
                     )
                 )
                 if (caps.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)

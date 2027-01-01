@@ -39,6 +39,7 @@ import com.prismpdf.studio.data.RecentFileEntry
 import com.prismpdf.studio.ui.components.DocumentDetailsDialog
 import com.prismpdf.studio.ui.components.DocumentListRow
 import com.prismpdf.studio.ui.components.EmptyStateCard
+import com.prismpdf.studio.ui.components.PrismFilterChip
 import com.prismpdf.studio.ui.components.PrismIconButton
 import com.prismpdf.studio.ui.components.PrismSecondaryButton
 import com.prismpdf.studio.ui.components.RenameDocumentDialog
@@ -74,9 +75,11 @@ fun FilesScreen(
     var detailsTarget by remember { mutableStateOf<RecentFileEntry?>(null) }
 
     val availableFiles = remember(files, sort) {
-        val offlineOrLinked = files.filter {
-            it.uriString.isNotBlank() || (it.cachedPath.isNotBlank() && File(it.cachedPath).exists())
-        }
+        val offlineOrLinked = files
+            .filter {
+                it.uriString.isNotBlank() || (it.cachedPath.isNotBlank() && File(it.cachedPath).exists())
+            }
+            .distinctBy { "${it.uriString}|${it.cachedPath}" }
         when (sort) {
             FileSort.RECENT -> offlineOrLinked.sortedByDescending { it.lastOpenedMs }
             FileSort.NAME -> offlineOrLinked.sortedBy { it.name.lowercase() }
@@ -148,14 +151,10 @@ fun FilesScreen(
             horizontalArrangement = Arrangement.spacedBy(PrismSpacing.xs)
         ) {
             FileSort.entries.forEach { option ->
-                FilterChip(
+                PrismFilterChip(
                     selected = sort == option,
                     onClick = { sort = option },
-                    label = { Text(option.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.accentContainer,
-                        selectedLabelColor = colors.onAccentContainer
-                    )
+                    label = option.label
                 )
             }
         }
