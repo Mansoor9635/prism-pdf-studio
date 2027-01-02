@@ -353,7 +353,7 @@
 .ed-tool-btn.icon-only { width: 30px; padding: 0; }
 
 /* Responsive compact toolbar hides secondary labels/groups gracefully into overflow */
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .ed-hide-md { display: none !important; }
 }
 @media (max-width: 980px) {
@@ -622,6 +622,15 @@
   outline-color: var(--selection-line);
   background: var(--accent-soft);
 }
+.pdf-span-hitbox.view-only {
+  cursor: text;
+  outline: none !important;
+  background: transparent !important;
+}
+.pdf-span-hitbox.view-only:hover {
+  outline-color: transparent !important;
+  background: transparent !important;
+}
 .pdf-span-hitbox.edited {
   pointer-events: none;
   user-select: none;
@@ -806,7 +815,14 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
-.sb-group { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sb-group { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.sb-group:last-child { flex-shrink: 0; }
+.sb-group:first-child { flex: 1; overflow: hidden; }
+#edTotalPagesLbl, #sbPageDims, #sbSaveState { flex-shrink: 0; white-space: nowrap; }
+#sbStatusNote { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1080px) {
+  #sbStatusNote { display: none; }
+}
 .sb-sep { width: 1px; height: 14px; background: var(--border-subtle); flex-shrink: 0; }
 .sb-input {
   width: 48px;

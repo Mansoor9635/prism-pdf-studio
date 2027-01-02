@@ -183,6 +183,13 @@ window.PrismThemeEngine = (() => {
       accentPressed = "#17A47C";
       accentContainer = "#173B34";
       onContainer = "#8BE7CB";
+    } else if (!isDark && normSeed === "#20BF91") {
+      accent = "#0B7A5A";
+      onAccent = "#FFFFFF";
+      accentHover = "#09664B";
+      accentPressed = "#07523C";
+      accentContainer = "#DFF3EC";
+      onContainer = "#074734";
     } else {
       accent = deriveAccessibleAccent(normSeed, isDark, surfaceHex);
       onAccent = bestOnColor(accent);

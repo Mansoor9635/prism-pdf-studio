@@ -186,7 +186,7 @@ def _parse_registry_fonts() -> dict[str, dict[str, str]]:
             "Times New Roman": ("times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"),
             "Courier New": ("cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf"),
             "Calibri": ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
-            "Cambria": ("cambriab.ttf", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"),
+            "Cambria": ("cambria.ttc" if (fonts_dir / "cambria.ttc").exists() else "cambriab.ttf", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"),
             "Consolas": ("consola.ttf", "consolab.ttf", "consolai.ttf", "consolaz.ttf"),
             "Georgia": ("georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf"),
             "Segoe UI": ("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),

@@ -488,16 +488,32 @@ class AppDataStore:
         self._lock = threading.RLock()
 
     def _read_json(self, path: Path, default: Any) -> Any:
-        try:
-            if path.exists():
-                return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        bak = path.with_suffix(path.suffix + ".bak")
+        for candidate in (path, bak):
+            if candidate.exists():
+                try:
+                    data = json.loads(candidate.read_text(encoding="utf-8"))
+                    if candidate is bak:
+                        # Auto-heal primary file from backup after corruption
+                        try:
+                            os.replace(bak, path)
+                        except OSError:
+                            pass
+                    return data
+                except Exception:
+                    continue
         return default
 
     def _write_json(self, path: Path, data: Any) -> None:
+        encoded = json.dumps(data, indent=2, ensure_ascii=False)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        bak = path.with_suffix(path.suffix + ".bak")
+        tmp.write_text(encoded, encoding="utf-8")
+        if path.exists():
+            try:
+                bak.write_bytes(path.read_bytes())
+            except OSError:
+                pass
         os.replace(tmp, path)
 
     def get_settings(self) -> dict[str, Any]:

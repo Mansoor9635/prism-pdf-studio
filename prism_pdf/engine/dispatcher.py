@@ -71,7 +71,11 @@ def dispatch_tool(
     custom_out = payload.get("outputPath")
 
     def single_out(default_name: str) -> Path:
-        return Path(custom_out) if custom_out else unique_path(out_dir / default_name)
+        if custom_out:
+            p = Path(custom_out)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            return p
+        return unique_path(out_dir / default_name)
 
     def checked_progress(pct: int, msg: str = "") -> None:
         if cancel_event is not None and cancel_event.is_set():

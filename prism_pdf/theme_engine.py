@@ -191,6 +191,13 @@ def build_theme_tokens(seed_hex: str, theme: str = "dark") -> dict[str, str]:
         accent_pressed = "#17A47C"
         accent_container = "#173B34"
         on_container = "#8BE7CB"
+    elif not is_dark and norm_seed == "#20BF91":
+        accent = "#0B7A5A"
+        on_accent = "#FFFFFF"
+        accent_hover = "#09664B"
+        accent_pressed = "#07523C"
+        accent_container = "#DFF3EC"
+        on_container = "#074734"
     else:
         accent = derive_accessible_accent(norm_seed, is_dark=is_dark, surface_hex=surface_hex)
         on_accent = best_on_color(accent)

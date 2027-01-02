@@ -31,6 +31,21 @@ from .engine.common import AppDataStore, DocumentCache, create_blank_pdf, inspec
 from .theme_engine import ACCENT_PRESETS, get_windows_accent_color
 
 
+def _search_page_rects(page, query: str, match_case: bool) -> list[Any]:
+    rects = page.search_for(query)
+    if not match_case:
+        return rects
+    filtered = []
+    for r in rects:
+        try:
+            clip_txt = page.get_text("text", clip=r)
+            if query in clip_txt:
+                filtered.append(r)
+        except Exception:
+            filtered.append(r)
+    return filtered
+
+
 class PrismBridge(QObject):
     """Bridge exposed to window.prismBridge inside the WebEngine UI."""
 
@@ -398,7 +413,9 @@ class PrismBridge(QObject):
                         start = max(0, idx - 28)
                         end = min(len(txt), idx + len(q) + 38)
                         snippet = txt[start:end].replace("\n", " ").strip()
-                        rects = page.search_for(q)
+                        rects = _search_page_rects(page, q, match_case)
+                        if match_case and not rects:
+                            continue
                         results.append({
                             "page": pno + 1,
                             "count": max(1, len(rects)),
@@ -443,7 +460,9 @@ class PrismBridge(QObject):
                     start = max(0, idx - 28)
                     end = min(len(txt), idx + len(q) + 38)
                     snippet = txt[start:end].replace("\n", " ").strip()
-                    rects = page.search_for(q)
+                    rects = _search_page_rects(page, q, match_case)
+                    if match_case and not rects:
+                        continue
                     results.append({
                         "page": pno + 1,
                         "count": max(1, len(rects)),
@@ -508,6 +527,8 @@ class PrismBridge(QObject):
             import pymupdf
             doc = pymupdf.open(str(p))
             try:
+                if doc.needs_pass:
+                    return json.dumps({"ok": False, "error": "This PDF is password-protected. Unlock it before printing."})
                 painter = QPainter(printer)
                 dpi = max(150, min(300, printer.resolution()))
                 total = len(doc)
@@ -571,6 +592,25 @@ class PrismBridge(QObject):
             p, _ = QFileDialog.getOpenFileName(self._window, "Select File", "", flt)
             paths = [p] if p else []
         return json.dumps(paths)
+
+    @Slot(str, result=str)
+    def readImageAsDataUrl(self, path_str: str) -> str:
+        """Safely encode a user-picked local image as a data URL (avoids cross-scheme file:/// tainting)."""
+        import base64
+        import mimetypes
+        p = Path(path_str or "")
+        allowed = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+        if not p.is_file() or p.suffix.lower() not in allowed:
+            return json.dumps({"ok": False, "error": "Unsupported or missing image file."})
+        try:
+            if p.stat().st_size > 20 * 1024 * 1024:
+                return json.dumps({"ok": False, "error": "Image exceeds the 20 MB inline limit."})
+            raw = p.read_bytes()
+            mime, _ = mimetypes.guess_type(str(p))
+            b64 = base64.b64encode(raw).decode("ascii")
+            return json.dumps({"ok": True, "dataUrl": f"data:{mime or 'image/png'};base64,{b64}"})
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
 
     @Slot(str, str, result=str)
     def saveOutputAs(self, src_path: str, suggested_name: str) -> str:

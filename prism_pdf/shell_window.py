@@ -81,7 +81,7 @@ class PrismSchemeHandler(QWebEngineUrlSchemeHandler):
             if host == "app":
                 rel = path or "index.html"
                 target = (self._web_dir / rel).resolve()
-                if not str(target).startswith(str(self._web_dir)) or not target.is_file():
+                if not target.is_relative_to(self._web_dir) or not target.is_file():
                     job.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
                     return
                 data = target.read_bytes()
@@ -239,7 +239,12 @@ class HtmlPdfPrinter(QObject):
         page.loadFinished.connect(on_loaded)
         if opts.get("isUrl"):
             url_str = source_val.strip()
-            if not url_str.startswith(("http://", "https://", "file://")):
+            if url_str.lower().startswith("file://") or "://" in url_str and not url_str.lower().startswith(("http://", "https://")):
+                err_box.append("Only http:// and https:// URLs are supported for web-to-PDF conversion.")
+                done.set()
+                QTimer.singleShot(50, cleanup)
+                return
+            if not url_str.lower().startswith(("http://", "https://")):
                 url_str = "https://" + url_str
             page.load(QUrl(url_str))
         else:

@@ -563,8 +563,8 @@ def _recolor_stream_to_gray(stream_bytes: bytes) -> bytes:
         return f"{lum:.4f} {'g' if op == 'k' else 'G'}"
 
     num = r"([+-]?(?:\d+\.?\d*|\.\d+))"
-    text = re.sub(rf"\b{num}\s+{num}\s+{num}\s+(rg|RG)\b", rgb_repl, text)
-    text = re.sub(rf"\b{num}\s+{num}\s+{num}\s+{num}\s+(k|K)\b", cmyk_repl, text)
+    text = re.sub(rf"(?<!\S){num}\s+{num}\s+{num}\s+(rg|RG)(?!\S)", rgb_repl, text)
+    text = re.sub(rf"(?<!\S){num}\s+{num}\s+{num}\s+{num}\s+(k|K)(?!\S)", cmyk_repl, text)
     return text.encode("latin-1", errors="ignore")
 
 
@@ -658,8 +658,10 @@ def n_up_pdf(
     try:
         total = len(src_doc)
         per_sheet = cols * rows
-        cell_w = (sw - margin * 2 - gutter * (cols - 1)) / cols
-        cell_h = (sh - margin * 2 - gutter * (rows - 1)) / rows
+        margin = max(0.0, min(margin, (min(sw, sh) - 48.0) / 2.0))
+        gutter = max(0.0, min(gutter, 48.0))
+        cell_w = max(12.0, (sw - margin * 2 - gutter * (cols - 1)) / cols)
+        cell_h = max(12.0, (sh - margin * 2 - gutter * (rows - 1)) / rows)
 
         for start in range(0, total, per_sheet):
             progress(int((start / max(1, total)) * 90), f"Composing sheet {(start // per_sheet) + 1}...")
@@ -792,12 +794,16 @@ def repair_pdf(
         with out_file.open("wb") as f:
             writer.write(f)
         # Re-normalize cleanly via MuPDF
-        doc = pymupdf.open(str(out_file))
-        pages = len(doc)
         tmp = out_file.with_suffix(".tmp.pdf")
-        doc.save(str(tmp), garbage=4, clean=True, deflate=True)
-        doc.close()
-        tmp.replace(out_file)
+        try:
+            doc = pymupdf.open(str(out_file))
+            pages = len(doc)
+            doc.save(str(tmp), garbage=4, clean=True, deflate=True)
+            doc.close()
+            tmp.replace(out_file)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
 
     progress(100, f"Repaired {pages} page(s)")
     return {"outputs": [str(out_file)], "pageCount": pages, "method": method, "outputSize": out_file.stat().st_size}
