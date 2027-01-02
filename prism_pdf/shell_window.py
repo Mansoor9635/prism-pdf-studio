@@ -369,7 +369,7 @@ class PrismMainWindow(QMainWindow):
                     y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
                     rect = ctypes.wintypes.RECT()
                     ctypes.windll.user32.GetWindowRect(int(self.winId()), ctypes.byref(rect))
-                    b = 7
+                    b = 4
                     left = x < rect.left + b
                     right = x >= rect.right - b
                     top = y < rect.top + b

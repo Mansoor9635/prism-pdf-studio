@@ -446,7 +446,120 @@ window.PrismEditor = (() => {
       window.removeEventListener("keydown", onEditorKeydown);
       window.removeEventListener("mousedown", onWindowClickClosePopovers);
       window.removeEventListener("resize", onResizeRefit);
+      document.removeEventListener("copy", onDocumentCopy);
     }
+
+    /* Fast offscreen canvas metric cache for exact horizontal span width alignment (PDF.js-style scaleX) */
+    const _measureCanvas = document.createElement("canvas");
+    const _measureCtx = _measureCanvas.getContext("2d");
+    function computeSpanScaleX(sp, targetWidthPx) {
+      if (!_measureCtx || !sp.text || !targetWidthPx || targetWidthPx < 4) return 1;
+      try {
+        const weight = sp.bold ? "700" : "400";
+        const style = sp.italic ? "italic" : "normal";
+        _measureCtx.font = `${style} ${weight} ${sp.size * state.zoom}px ${sp.cssFamily || "'Arial', sans-serif"}`;
+        const measured = _measureCtx.measureText(sp.text).width;
+        if (!measured || measured < 2) return 1;
+        const ratio = targetWidthPx / measured;
+        return Math.max(0.45, Math.min(2.4, ratio));
+      } catch (_) {
+        return 1;
+      }
+    }
+
+    async function copyTextWithFeedback(text) {
+      const clean = String(text ?? "").replace(/\r\n/g, "\n").replace(/\u00a0/g, " ");
+      if (!clean.trim()) {
+        toast("Nothing to copy in selection.", "info");
+        return false;
+      }
+      let ok = false;
+      try {
+        ok = Boolean(await call("copyToClipboard", clean));
+      } catch (_) {}
+      if (!ok) {
+        try {
+          await navigator.clipboard.writeText(clean);
+          ok = true;
+        } catch (_) {}
+      }
+      if (ok) {
+        const words = clean.trim().split(/\s+/).length;
+        const hasTabs = clean.includes("\t");
+        const label = hasTabs
+          ? `Copied ${words} word(s) with table columns`
+          : words === 1
+            ? `Copied "${clean.trim().slice(0, 28)}"`
+            : `Copied ${words} words (${clean.length} chars)`;
+        toast(label, "success");
+      } else {
+        toast("Clipboard unavailable. Try pressing Ctrl+C again.", "error");
+      }
+      return ok;
+    }
+
+    function getSelectionRectsPt(range, ovRect) {
+      return Array.from(range.getClientRects())
+        .filter((r) => r.width > 1.2 && r.height > 1.2)
+        .map((r) => [
+          (r.left - ovRect.left) / state.zoom,
+          (r.top - ovRect.top) / state.zoom,
+          (r.right - ovRect.left) / state.zoom,
+          (r.bottom - ovRect.top) / state.zoom,
+        ]);
+    }
+
+    async function extractSelectionAccurate(overlay, pg, sel) {
+      if (!sel || !sel.rangeCount) return "";
+      const range = sel.getRangeAt(0);
+      const domText = sel.toString().replace(/\u00a0/g, " ");
+      // Single-span partial substring selection: preserve exact character selection inside one word/line
+      const sEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+      const eEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : range.endContainer;
+      const sHit = sEl?.closest?.(".pdf-span-hitbox");
+      const eHit = eEl?.closest?.(".pdf-span-hitbox");
+      if (sHit && eHit && sHit === eHit && domText.trim().length > 0) {
+        const fullLen = (sHit.textContent || "").length;
+        if (domText.length < fullLen) return domText;
+      }
+      // Multi-span, line, column, or table selection: query PyMuPDF ground-truth word extractor
+      if (state.fileInfo.path && !pg.blank) {
+        const ovRect = overlay.getBoundingClientRect();
+        const rects = getSelectionRectsPt(range, ovRect);
+        if (rects.length) {
+          try {
+            const res = await call("extractSelectedText", state.fileInfo.path, pg.origIndex, JSON.stringify(rects), pg.rotation || 0);
+            if (res && res.ok && res.text && res.text.trim()) {
+              return res.text;
+            }
+          } catch (_) {}
+        }
+      }
+      return domText;
+    }
+
+    function onDocumentCopy(e) {
+      if (!container.querySelector(".editor-shell") || !isActiveTab()) return;
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+      if (typing) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.toString().trim()) return;
+      const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      const textLayer = node?.closest?.(".editor-text-layer");
+      if (!textLayer || !container.contains(textLayer)) return;
+      const wrap = textLayer.closest(".editor-page-wrapper");
+      const pg = wrap ? state.pages[Number(wrap.dataset.pidx)] : null;
+      const overlay = wrap?.querySelector(".editor-overlay-layer");
+      if (!pg || !overlay) return;
+      // Put immediate clean DOM fallback synchronously on clipboard event, then upgrade with exact PyMuPDF extraction
+      e.preventDefault();
+      const quickFallback = sel.toString().replace(/\u00a0/g, " ");
+      if (e.clipboardData) e.clipboardData.setData("text/plain", quickFallback);
+      extractSelectionAccurate(overlay, pg, sel).then((accurate) => {
+        copyTextWithFeedback(accurate || quickFallback);
+      });
+    }
+    document.addEventListener("copy", onDocumentCopy);
 
     updateTab({
       cleanup: cleanupEditor,
@@ -528,7 +641,7 @@ window.PrismEditor = (() => {
       });
       syncToolInkEcho();
       const label = {
-        select: "Viewing PDF · drag to select text or choose Edit text",
+        select: "Select text · Alt+drag to copy column/table · Ctrl+C",
         text: "Text editor · click text to edit, or empty space to add",
         whiteout: "Drag area to cover or redact",
         link: "Drag area to add link",
@@ -1143,15 +1256,19 @@ window.PrismEditor = (() => {
           const div = document.createElement("div");
           div.className = `pdf-span-hitbox ${isSelectMode ? "view-only" : ""} ${edited ? "edited" : ""}`;
           div.dataset.spanId = sp.id;
+          const targetW = Math.max(8, (x1 - x0) * state.zoom);
           div.style.left = `${x0 * state.zoom}px`;
           div.style.top = `${y0 * state.zoom}px`;
-          div.style.minWidth = `${Math.max(12, (x1 - x0) * state.zoom)}px`;
-          div.style.height = `${Math.max(12, (y1 - y0) * state.zoom)}px`;
+          div.style.height = `${Math.max(10, (y1 - y0) * state.zoom)}px`;
           div.style.fontSize = `${sp.size * state.zoom}px`;
           div.style.fontFamily = sp.cssFamily || "'Arial', sans-serif";
           div.style.fontWeight = sp.bold ? "700" : "400";
           div.style.fontStyle = sp.italic ? "italic" : "normal";
           div.textContent = sp.text;
+          const sx = computeSpanScaleX(sp, targetW);
+          if (Math.abs(sx - 1) > 0.025) {
+            div.style.transform = `scaleX(${sx.toFixed(4)})`;
+          }
 
           if (isTextEditMode) {
             div.addEventListener("mouseenter", () => {
@@ -1186,10 +1303,15 @@ window.PrismEditor = (() => {
           div.addEventListener("contextmenu", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            const sel = window.getSelection();
+            const hasSel = Boolean(sel && sel.rangeCount && sel.toString().trim());
             showContextMenu([
-              { label: "Edit text", icon: "pen", action: () => openInlineSpanEditor(overlay, pg, pdata, sp, div) },
-              { label: "Copy text", icon: "copy", shortcut: "Ctrl+C", action: () => navigator.clipboard.writeText(sp.text).then(() => toast("Copied.", "success")) },
+              ...(hasSel ? [{ label: "Copy selection", icon: "copy", shortcut: "Ctrl+C", action: async () => { const t = await extractSelectionAccurate(overlay, pg, sel); await copyTextWithFeedback(t); } }] : []),
+              { label: hasSel ? "Copy this line" : "Copy text", icon: "copy", shortcut: hasSel ? "" : "Ctrl+C", action: () => copyTextWithFeedback(sp.text) },
+              { label: "Copy entire page text", icon: "file-text", action: async () => { if (!state.fileInfo.path || pg.blank) return; const res = await call("extractPageText", state.fileInfo.path, pg.origIndex); if (res?.ok) await copyTextWithFeedback(res.text); } },
+              { label: "Select all on page", icon: "align", shortcut: "Ctrl+A", action: () => { const r = document.createRange(); r.selectNodeContents(textLayer); const s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(r); } },
               { separator: true },
+              { label: "Edit text", icon: "pen", action: () => openInlineSpanEditor(overlay, pg, pdata, sp, div) },
               { label: "Highlight", icon: "highlight", action: () => { snapshot(); state.objects.push({ uid: `an_${Date.now()}`, pageUid: pg.uid, kind: "annotation", annotType: "highlight", bbox: [...sp.bbox], color: state.subStyle.annotColor }); refreshHydratedPages(); } },
               { label: "Whiteout", icon: "whiteout", action: () => { snapshot(); state.whiteouts.push({ uid: `wo_${Date.now()}`, pageUid: pg.uid, bbox: [...sp.bbox], trueRedact: false }); refreshHydratedPages(); } },
             ], e.clientX, e.clientY);
@@ -1723,7 +1845,12 @@ window.PrismEditor = (() => {
         btn.onclick = async (e) => {
           e.stopPropagation();
           const act = btn.dataset.sa;
-          if (act === "copy") { await navigator.clipboard.writeText(selText); toast("Copied.", "success"); sel.removeAllRanges(); bar.remove(); activeSelectionBar = null; return; }
+          if (act === "copy") {
+            const accurate = await extractSelectionAccurate(overlay, pg, sel);
+            await copyTextWithFeedback(accurate || selText);
+            sel.removeAllRanges(); bar.remove(); activeSelectionBar = null;
+            return;
+          }
           if (act === "edit") {
             let node = range.startContainer; if (node.nodeType === 3) node = node.parentElement;
             const hitbox = node && node.closest ? node.closest(".pdf-span-hitbox") : null;
@@ -1906,6 +2033,8 @@ window.PrismEditor = (() => {
         const rect = overlay.getBoundingClientRect();
         const xPt = (e.clientX - rect.left) / state.zoom, yPt = (e.clientY - rect.top) / state.zoom;
         showContextMenu([
+          { label: "Copy entire page text", icon: "copy", action: async () => { if (!state.fileInfo.path || pg.blank) return; const res = await call("extractPageText", state.fileInfo.path, pg.origIndex); if (res?.ok) await copyTextWithFeedback(res.text); } },
+          { separator: true },
           { label: "Add text here", icon: "type", action: () => { snapshot(); const o = { uid: `obj_${Date.now()}`, pageUid: pg.uid, kind: "text", bbox: [xPt, Math.max(4, yPt - 7), xPt + 160, yPt + 14], text: "Type your text", size: state.subStyle.size, color: state.subStyle.color, bold: state.subStyle.bold, italic: state.subStyle.italic, fontId: state.subStyle.fontId, fontDisplayName: state.subStyle.fontDisplayName, systemFamily: state.subStyle.systemFamily, cssFamily: state.subStyle.cssFamily, align: "left" }; state.objects.push(o); openInlineNewTextEditor(overlay, pg, pdata, o, true); } },
           { label: "Add sticky note", icon: "note", action: () => { const txt = window.prompt("Note:", ""); if (txt !== null) { snapshot(); state.objects.push({ uid: `note_${Date.now()}`, pageUid: pg.uid, kind: "annotation", annotType: "note", bbox: [xPt, yPt, xPt + 24, yPt + 24], text: txt }); refreshHydratedPages(); if (state.leftTab === "comments") renderLeftRail(); } } },
           { separator: true },
@@ -1931,6 +2060,37 @@ window.PrismEditor = (() => {
         const toolName = state.activeTool;
 
         if (toolName === "select") {
+          if (e.altKey && state.fileInfo.path && !pg.blank) {
+            e.preventDefault();
+            const marquee = document.createElement("div");
+            marquee.className = "copy-region-marquee";
+            overlay.appendChild(marquee);
+            const onMove = (ev) => {
+              const cx = Math.max(0, (ev.clientX - rect.left) / state.zoom);
+              const cy = Math.max(0, (ev.clientY - rect.top) / state.zoom);
+              const x0 = Math.min(xPt, cx), y0 = Math.min(yPt, cy);
+              const x1 = Math.max(xPt, cx), y1 = Math.max(yPt, cy);
+              marquee.style.left = `${x0 * state.zoom}px`;
+              marquee.style.top = `${y0 * state.zoom}px`;
+              marquee.style.width = `${Math.max(2, (x1 - x0) * state.zoom)}px`;
+              marquee.style.height = `${Math.max(2, (y1 - y0) * state.zoom)}px`;
+            };
+            const onUp = async (ev) => {
+              window.removeEventListener("mousemove", onMove);
+              window.removeEventListener("mouseup", onUp);
+              marquee.remove();
+              const cx = Math.max(0, (ev.clientX - rect.left) / state.zoom);
+              const cy = Math.max(0, (ev.clientY - rect.top) / state.zoom);
+              const x0 = Math.min(xPt, cx), y0 = Math.min(yPt, cy);
+              const x1 = Math.max(xPt, cx), y1 = Math.max(yPt, cy);
+              if (x1 - x0 < 4 || y1 - y0 < 4) return;
+              const res = await call("extractSelectedText", state.fileInfo.path, pg.origIndex, JSON.stringify([[x0, y0, x1, y1]]), pg.rotation || 0);
+              if (res && res.ok) await copyTextWithFeedback(res.text);
+            };
+            window.addEventListener("mousemove", onMove);
+            window.addEventListener("mouseup", onUp);
+            return;
+          }
           const sel = window.getSelection();
           if (sel) sel.removeAllRanges();
           return;
@@ -1960,7 +2120,7 @@ window.PrismEditor = (() => {
           snapshot();
           const uid = `sig_${Date.now()}`;
           state.objects.push({ uid, pageUid: pg.uid, kind: "signature", bbox: [xPt, yPt, xPt + 150, yPt + 58], dataUrl: state.activeSignatureDataUrl, keepAspect: true });
-          state.selectedUid = uid; setActiveTool("text"); renderInspector(); return;
+          state.selectedUid = uid; setActiveTool("select"); renderInspector(); return;
         }
         if (toolName === "stamp") {
           snapshot();
@@ -2418,9 +2578,22 @@ window.PrismEditor = (() => {
       if (ctrl && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); doSaveAs(); return; }
       if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); handleSaveClick(); return; }
       if (ctrl && e.key.toLowerCase() === "f") { e.preventDefault(); setLeftTab("search"); setTimeout(() => railContentEl.querySelector("#railSearchInput")?.focus(), 20); return; }
-      if (ctrl && (e.key === "=" || e.key === "+")) { e.preventDefault(); setZoom(state.zoom + 0.15, true); return; }
-      if (ctrl && e.key === "-") { e.preventDefault(); setZoom(state.zoom - 0.15, true); return; }
-      if (ctrl && e.key === "0") { e.preventDefault(); setZoom(1.0, true); return; }
+      if (ctrl && (e.key === "=" || e.key === "+")) { e.preventDefault(); state.autoFitMode = null; setZoom(state.zoom + 0.15, true); return; }
+      if (ctrl && e.key === "-") { e.preventDefault(); state.autoFitMode = null; setZoom(state.zoom - 0.15, true); return; }
+      if (ctrl && e.key === "0") { e.preventDefault(); state.autoFitMode = null; setZoom(1.0, true); return; }
+      if (ctrl && e.key.toLowerCase() === "a" && !typing) {
+        const activeWrap = scrollEl.querySelector(`[data-page-uid="${state.pages[state.activePageIdx]?.uid}"]`);
+        const tLayer = activeWrap?.querySelector(".editor-text-layer");
+        if (tLayer) {
+          e.preventDefault();
+          const r = document.createRange();
+          r.selectNodeContents(tLayer);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return;
+        }
+      }
       if (typing) return;
 
       if (ctrl && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }

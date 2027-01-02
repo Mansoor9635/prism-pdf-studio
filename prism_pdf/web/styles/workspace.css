@@ -626,10 +626,22 @@
   cursor: text;
   outline: none !important;
   background: transparent !important;
+  transform-origin: left top;
 }
 .pdf-span-hitbox.view-only:hover {
   outline-color: transparent !important;
   background: transparent !important;
+}
+.pdf-span-hitbox {
+  transform-origin: left top;
+}
+.copy-region-marquee {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-soft);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 30;
 }
 .pdf-span-hitbox.edited {
   pointer-events: none;

@@ -106,6 +106,16 @@ window.PrismClient = (() => {
     return new Promise((resolve) => readyWaiters.push(resolve));
   }
 
+  function invokeSync(method, ...args) {
+    if (!bridge || typeof bridge[method] !== "function") return false;
+    try {
+      bridge[method](...args);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function call(method, ...args) {
     const b = await whenReady();
     if (typeof b[method] !== "function") {
@@ -271,6 +281,7 @@ window.PrismClient = (() => {
   return {
     whenReady,
     call,
+    invokeSync,
     runTool,
     cancelJob,
     searchDocumentAsync,

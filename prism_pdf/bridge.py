@@ -364,8 +364,23 @@ class PrismBridge(QObject):
     def closeWindow(self) -> None:
         self._window.close()
 
-    @Slot(str)
+    @Slot()
     def startWindowDrag(self) -> None:
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                import ctypes.wintypes
+                user32 = ctypes.windll.user32
+                hwnd = int(self._window.winId())
+                pt = ctypes.wintypes.POINT()
+                user32.GetCursorPos(ctypes.byref(pt))
+                lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+                user32.ReleaseCapture()
+                # WM_NCLBUTTONDOWN (0x00A1) + HTCAPTION (2): native Win32 drag, Snap Assist & drag-to-unmaximize
+                user32.PostMessageW(hwnd, 0x00A1, 2, lparam)
+                return
+            except Exception:
+                pass
         wh = self._window.windowHandle()
         if wh is not None:
             wh.startSystemMove()
@@ -675,6 +690,48 @@ class PrismBridge(QObject):
         doc_id = self._cache.register_path(path)
         mtime = int(Path(path).stat().st_mtime * 1000) if Path(path).exists() else 0
         return f"prism://render/page?doc={urllib.parse.quote(doc_id)}&page={page_index}&dpi={dpi}&rot={rotation}&v={mtime}&seq={seq}"
+
+    @Slot(str, int, str, int, result=str)
+    def extractSelectedText(self, path: str, page_index: int, rects_json: str, rotation: int = 0) -> str:
+        """Extract exact reading-order text (with table tabs & paragraph breaks) from visual PDF rects."""
+        try:
+            from .engine.editor_engine import extract_text_in_rects
+            rects = json.loads(rects_json or "[]")
+            p = Path(path)
+            mtime = p.stat().st_mtime if p.exists() else 0.0
+            doc, dlock = self._cache._get_open_doc(p, mtime)
+            with dlock:
+                txt = extract_text_in_rects(path, page_index, rects, rotation=int(rotation or 0), open_doc=doc)
+            return json.dumps({"ok": True, "text": txt})
+        except Exception as exc:
+            return json.dumps({"ok": False, "text": "", "error": str(exc)})
+
+    @Slot(str, int, result=str)
+    def extractPageText(self, path: str, page_index: int) -> str:
+        """Extract full page text cleanly in reading order for 'Copy page text'."""
+        try:
+            from .engine.editor_engine import extract_page_text_clean
+            p = Path(path)
+            mtime = p.stat().st_mtime if p.exists() else 0.0
+            doc, dlock = self._cache._get_open_doc(p, mtime)
+            with dlock:
+                txt = extract_page_text_clean(path, page_index, open_doc=doc)
+            return json.dumps({"ok": True, "text": txt})
+        except Exception as exc:
+            return json.dumps({"ok": False, "text": "", "error": str(exc)})
+
+    @Slot(str, result=bool)
+    def copyToClipboard(self, text: str) -> bool:
+        """Write text directly to the native Windows clipboard (reliable fallback for WebEngine)."""
+        try:
+            from PySide6.QtWidgets import QApplication
+            app = QApplication.instance()
+            if app is not None and app.clipboard() is not None:
+                app.clipboard().setText(text or "")
+                return True
+        except Exception:
+            pass
+        return False
 
     @Slot(str, int, result=str)
     def getPageEditorData(self, path: str, page_index: int) -> str:

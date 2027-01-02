@@ -4,6 +4,7 @@
 (() => {
   const {
     call,
+    invokeSync,
     onFilesDropped,
     onOpenFileRequested,
     onWindowStateChanged,
@@ -631,9 +632,15 @@
 
     const titlebar = document.getElementById("titlebar");
     titlebar.addEventListener("mousedown", (e) => {
-      if (e.target.closest("button, input, .tab-item")) return;
-      if (e.detail === 2) call("toggleMaximizeWindow");
-      else if (e.button === 0) call("startWindowDrag");
+      if (e.target.closest("button, input, select, .tab-item, .win-controls")) return;
+      if (e.button !== 0) return;
+      e.preventDefault();
+      if (e.detail === 2) {
+        if (!invokeSync("toggleMaximizeWindow")) call("toggleMaximizeWindow");
+      } else {
+        // Call synchronously without awaiting a Promise so Win32 mouse capture releases immediately
+        if (!invokeSync("startWindowDrag")) call("startWindowDrag");
+      }
     });
 
     document.getElementById("btnHome").onclick = goHome;

@@ -95,7 +95,7 @@ def get_page_editor_data(
                             and -size * 0.45 <= gap <= size * 1.25
                         )
                         if same_style:
-                            spacer = " " if (gap > size * 0.18 and not prev["text"].endswith(" ") and not txt.startswith(" ")) else ""
+                            spacer = " " if (gap > size * 0.14 and not prev["text"].endswith(" ") and not txt.startswith(" ")) else ""
                             prev["text"] += spacer + txt
                             prev["rawBbox"][0] = min(prev["rawBbox"][0], sb[0])
                             prev["rawBbox"][1] = min(prev["rawBbox"][1], sb[1])
@@ -219,6 +219,153 @@ def get_page_editor_data(
             "annots": annots_out,
             "attachments": attachments,
         }
+    finally:
+        if owns_doc:
+            doc.close()
+
+
+def _inverse_rotate_rect(
+    rect_pt: list[float],
+    page_rect: pymupdf.Rect,
+    extra_rotation: int,
+) -> pymupdf.Rect:
+    """Map a visual rect in view coordinates (with extra clockwise rotation) back to page.rect coords."""
+    vx0, vy0, vx1, vy1 = (float(v) for v in rect_pt[:4])
+    if vx1 < vx0:
+        vx0, vx1 = vx1, vx0
+    if vy1 < vy0:
+        vy0, vy1 = vy1, vy0
+    rot = int(extra_rotation or 0) % 360
+    w, h = float(page_rect.width), float(page_rect.height)
+    pts = [(vx0, vy0), (vx1, vy0), (vx1, vy1), (vx0, vy1)]
+    if rot == 90:
+        mapped = [(vy, h - vx) for vx, vy in pts]
+    elif rot == 180:
+        mapped = [(w - vx, h - vy) for vx, vy in pts]
+    elif rot == 270:
+        mapped = [(w - vy, vx) for vx, vy in pts]
+    else:
+        mapped = pts
+    xs = [p[0] + page_rect.x0 for p in mapped]
+    ys = [p[1] + page_rect.y0 for p in mapped]
+    return pymupdf.Rect(min(xs), min(ys), max(xs), max(ys))
+
+
+def _reconstruct_words_reading_order(words: list[tuple[Any, ...]]) -> str:
+    """Join PyMuPDF word tuples into accurate lines, table-friendly tabs, and paragraphs."""
+    if not words:
+        return ""
+    # Tuple layout: (x0, y0, x1, y1, text, block_no, line_no, word_no)
+    heights = sorted(max(1.0, float(w[3]) - float(w[1])) for w in words)
+    med_h = heights[len(heights) // 2]
+
+    # Cluster into visual horizontal rows using vertical-center proximity
+    sorted_by_y = sorted(words, key=lambda w: ((float(w[1]) + float(w[3])) * 0.5, float(w[0])))
+    rows: list[list[tuple[Any, ...]]] = []
+    for w in sorted_by_y:
+        cy = (float(w[1]) + float(w[3])) * 0.5
+        wh = max(1.0, float(w[3]) - float(w[1]))
+        placed = False
+        for row in reversed(rows[-3:]):
+            rcy = sum((float(rw[1]) + float(rw[3])) * 0.5 for rw in row) / len(row)
+            rh = max(1.0, sum(float(rw[3]) - float(rw[1]) for rw in row) / len(row))
+            if abs(cy - rcy) <= max(wh, rh) * 0.48:
+                row.append(w)
+                placed = True
+                break
+        if not placed:
+            rows.append([w])
+
+    # Sort rows top-to-bottom
+    rows.sort(key=lambda r: min(float(w[1]) for w in r))
+    lines_out: list[str] = []
+    prev_bottom: float | None = None
+    for row in rows:
+        row.sort(key=lambda w: float(w[0]))
+        parts: list[str] = []
+        prev_x1: float | None = None
+        for w in row:
+            txt = str(w[4]).replace("\x00", "")
+            if not txt:
+                continue
+            wx0, wy0, wx1, wy1 = float(w[0]), float(w[1]), float(w[2]), float(w[3])
+            wh = max(1.0, wy1 - wy0)
+            if parts and prev_x1 is not None:
+                gap = wx0 - prev_x1
+                # Wide horizontal gap indicates a table column boundary -> tab for Excel pasting
+                if gap > max(wh * 1.55, 18.0):
+                    parts.append("\t")
+                elif gap > max(0.25, wh * 0.08):
+                    parts.append(" ")
+            parts.append(txt)
+            prev_x1 = wx1
+        line_str = "".join(parts).rstrip()
+        if not line_str:
+            continue
+        row_top = min(float(w[1]) for w in row)
+        row_bot = max(float(w[3]) for w in row)
+        if prev_bottom is not None and (row_top - prev_bottom) > med_h * 1.35:
+            lines_out.append("")
+        lines_out.append(line_str)
+        prev_bottom = row_bot
+
+    return "\n".join(lines_out)
+
+
+def extract_text_in_rects(
+    src_path: str | Path,
+    page_index: int,
+    rects_pt: list[list[float]],
+    rotation: int = 0,
+    open_doc: pymupdf.Document | None = None,
+) -> str:
+    """Return accurate Unicode PDF text inside one or more visual selection rectangles."""
+    if not rects_pt:
+        return ""
+    owns_doc = open_doc is None
+    doc = open_pdf_with_password(src_path) if owns_doc else open_doc
+    try:
+        idx = max(0, min(len(doc) - 1, int(page_index)))
+        page = doc[idx]
+        pr = page.rect
+        sel_rects = [_inverse_rotate_rect(r, pr, rotation) for r in rects_pt if len(r) >= 4]
+        if not sel_rects:
+            return ""
+        flags = pymupdf.TEXT_PRESERVE_LIGATURES | pymupdf.TEXT_DEHYPHENATE | pymupdf.TEXT_PRESERVE_WHITESPACE
+        all_words = page.get_text("words", flags=flags) or []
+        picked: list[tuple[Any, ...]] = []
+        for w in all_words:
+            wr = pymupdf.Rect(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
+            area = max(0.01, wr.get_area())
+            cx, cy = (wr.x0 + wr.x1) * 0.5, (wr.y0 + wr.y1) * 0.5
+            for sr in sel_rects:
+                # Pad rect slightly (1.5pt) so tightly dragged lines never drop ascenders/descenders
+                padded = pymupdf.Rect(sr.x0 - 1.5, sr.y0 - 1.5, sr.x1 + 1.5, sr.y1 + 1.5)
+                if (padded.x0 <= cx <= padded.x1 and padded.y0 <= cy <= padded.y1) or (padded & wr).get_area() >= area * 0.30:
+                    picked.append(w)
+                    break
+        return _reconstruct_words_reading_order(picked)
+    finally:
+        if owns_doc:
+            doc.close()
+
+
+def extract_page_text_clean(
+    src_path: str | Path,
+    page_index: int,
+    open_doc: pymupdf.Document | None = None,
+) -> str:
+    """Return full page text in clean reading order with table-friendly tabs."""
+    owns_doc = open_doc is None
+    doc = open_pdf_with_password(src_path) if owns_doc else open_doc
+    try:
+        idx = max(0, min(len(doc) - 1, int(page_index)))
+        page = doc[idx]
+        flags = pymupdf.TEXT_PRESERVE_LIGATURES | pymupdf.TEXT_DEHYPHENATE | pymupdf.TEXT_PRESERVE_WHITESPACE
+        words = page.get_text("words", flags=flags) or []
+        if not words:
+            return page.get_text("text", sort=True).replace("\x00", "").strip()
+        return _reconstruct_words_reading_order(words)
     finally:
         if owns_doc:
             doc.close()

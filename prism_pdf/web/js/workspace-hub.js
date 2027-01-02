@@ -1736,9 +1736,12 @@ window.PrismHub = (() => {
 
     // Lazily populate output files so Ctrl+K always finds them even before visiting My files.
     if (!cachedFiles.length) {
-      call("listMyFiles").then((res) => {
+      call("getAccessibleFiles").then((res) => {
         if (res && Array.isArray(res.files)) {
           cachedFiles = res.files;
+          if (!modal.classList.contains("hidden") && inp.value.trim()) draw();
+        } else if (Array.isArray(res)) {
+          cachedFiles = res;
           if (!modal.classList.contains("hidden") && inp.value.trim()) draw();
         }
       }).catch(() => {});

@@ -282,3 +282,92 @@ def test_bridge_read_image_data_url_validation(tmp_path: Path) -> None:
 
     nope = json.loads(PrismBridge.readImageAsDataUrl(b, str(bad_ext)))
     assert nope["ok"] is False
+
+
+def test_all_bridge_slots_have_matching_arg_counts() -> None:
+    import ast
+    src = (ROOT / "prism_pdf" / "bridge.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            for dec in node.decorator_list:
+                d_str = ast.unparse(dec)
+                if d_str.startswith("Slot("):
+                    inner = d_str[5:-1].strip()
+                    slot_args = [
+                        tok.strip()
+                        for tok in inner.split(",")
+                        if tok.strip() and "=" not in tok
+                    ]
+                    py_args = [a.arg for a in node.args.args if a.arg != "self"]
+                    assert len(slot_args) == len(py_args), (
+                        f"Slot mismatch on {node.name}: @Slot expects {len(slot_args)} args ({slot_args}), "
+                        f"but Python signature has {len(py_args)} ({py_args})"
+                    )
+    # Also ensure Command Palette calls real bridge method getAccessibleFiles (not listMyFiles)
+    hub_js = (WEB / "js" / "workspace-hub.js").read_text(encoding="utf-8")
+    assert "listMyFiles" not in hub_js
+    assert 'call("getAccessibleFiles")' in hub_js
+    # Ensure titlebar drag calls invokeSync("startWindowDrag") synchronously
+    app_js = (WEB / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'invokeSync("startWindowDrag")' in app_js
+
+
+def test_accurate_copy_extraction_tables_columns_rotations_cropbox(tmp_path: Path) -> None:
+    from prism_pdf.engine.editor_engine import extract_page_text_clean, extract_text_in_rects
+
+    # 1. Table + two-column + Unicode paragraph
+    pdf = tmp_path / "copy_acc.pdf"
+    doc = pymupdf.open()
+    pg = doc.new_page(width=595, height=842)
+    pg.insert_text((48, 68), "First paragraph line one", fontsize=12, fontname="helv")
+    pg.insert_text((48, 84), "First paragraph line two", fontsize=12, fontname="helv")
+    # Large vertical gap -> blank line separator
+    pg.insert_text((48, 130), "Second paragraph", fontsize=12, fontname="helv")
+    # Table row with wide horizontal gaps -> tab separated for Excel
+    pg.insert_text((48, 190), "Module", fontsize=11, fontname="hebo")
+    pg.insert_text((200, 190), "Engine", fontsize=11, fontname="hebo")
+    pg.insert_text((360, 190), "Status", fontsize=11, fontname="hebo")
+    pg.insert_text((48, 212), "Viewer", fontsize=11, fontname="helv")
+    pg.insert_text((200, 212), "PyMuPDF", fontsize=11, fontname="helv")
+    pg.insert_text((360, 212), "OK", fontsize=11, fontname="helv")
+    # Two-column layout lower down
+    pg.insert_text((48, 300), "LeftColWord", fontsize=12, fontname="helv")
+    pg.insert_text((320, 300), "RightColWord", fontsize=12, fontname="helv")
+    doc.save(str(pdf))
+    doc.close()
+
+    # Table region preserves \t columns & newlines
+    tbl_txt = extract_text_in_rects(pdf, 0, [[40, 175, 450, 222]])
+    assert "Module\tEngine\tStatus" in tbl_txt
+    assert "Viewer\tPyMuPDF\tOK" in tbl_txt
+
+    # Paragraph gap preserves blank line
+    para_txt = extract_text_in_rects(pdf, 0, [[40, 52, 300, 145]])
+    assert "First paragraph line one\nFirst paragraph line two\n\nSecond paragraph" == para_txt
+
+    # Box/column copy grabs ONLY right column
+    right_col = extract_text_in_rects(pdf, 0, [[305, 285, 460, 315]])
+    assert "RightColWord" in right_col
+    assert "LeftColWord" not in right_col
+
+    # Full page clean extraction includes everything in reading order
+    full_txt = extract_page_text_clean(pdf, 0)
+    assert "Module\tEngine\tStatus" in full_txt
+    assert full_txt.index("First paragraph") < full_txt.index("Second paragraph") < full_txt.index("Viewer")
+
+    # 2. Extra visual rotation 90° clockwise: (x=48..140, y=54..72) in (595,842) moves to (vx=842-72..842-54, vy=48..140)
+    rot_txt = extract_text_in_rects(pdf, 0, [[842 - 75, 45, 842 - 50, 200]], rotation=90)
+    assert "First" in rot_txt
+
+    # 3. Non-zero CropBox page
+    cb_pdf = tmp_path / "cb_copy.pdf"
+    cd = pymupdf.open()
+    cp = cd.new_page(width=595, height=842)
+    cp.insert_text((100, 140), "CropBox Copy Target", fontsize=13, fontname="helv")
+    cp.set_cropbox(pymupdf.Rect(40, 50, 560, 790))
+    cd.save(str(cb_pdf))
+    cd.close()
+    # Relative to CropBox origin (40, 50), text is at x=60.., y=90..
+    cb_txt = extract_text_in_rects(cb_pdf, 0, [[55, 70, 260, 100]])
+    assert "CropBox Copy Target" in cb_txt
