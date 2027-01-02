@@ -1,7 +1,7 @@
 ; PrismPDF Studio Inno Setup 6 Local Windows Installer Script
 
 #define MyAppName "PrismPDF Studio"
-#define MyAppVersion "1.5.3"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "PrismPDF"
 #define MyAppExeName "PrismPDFStudio.exe"
 

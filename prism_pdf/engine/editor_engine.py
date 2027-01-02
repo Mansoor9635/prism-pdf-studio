@@ -245,6 +245,10 @@ def find_replace_preview(
             count = len(rx.findall(txt))
             if count:
                 rects = page.search_for(query)
+                if match_case:
+                    rects = [r for r in rects if query in page.get_text("text", clip=r)]
+                if whole_word:
+                    rects = [r for r in rects if rx.search(page.get_text("text", clip=r))]
                 matches.append({
                     "page": pno + 1,
                     "count": count,
@@ -395,10 +399,14 @@ def apply_editor_changes(
         for fr in ops.get("findReplace", []):
             find_txt = fr.get("find", "")
             repl_txt = fr.get("replace", "")
+            fr_match_case = bool(fr.get("matchCase", False))
             if not find_txt:
                 continue
             for page in doc:
-                for rect in page.search_for(find_txt):
+                rects = page.search_for(find_txt)
+                if fr_match_case:
+                    rects = [r for r in rects if find_txt in page.get_text("text", clip=r)]
+                for rect in rects:
                     page.add_redact_annot(rect, text=repl_txt, fill=(1, 1, 1), text_color=(0, 0, 0))
                 page.apply_redactions(images=0)
 
@@ -470,22 +478,26 @@ def apply_editor_changes(
                     continue
                 raw_b = te.get("pdfBbox") or te["bbox"]
                 bbox = pymupdf.Rect(raw_b)
+                crop_ox = pr.x0 if (not te.get("pdfBbox") and pr.x0 != 0) else 0.0
+                crop_oy = pr.y0 if (not te.get("pdfBbox") and pr.y0 != 0) else 0.0
                 fsize = float(te.get("size", 11.0))
                 color = hex_to_rgb01(te.get("color", "#000000"))
                 fkwargs = resolve_font_kwargs(doc, te, new_text)
                 origin = te.get("origin") or [bbox.x0, bbox.y1 - max(1.5, fsize * 0.18)]
+                origin_x = float(origin[0]) + crop_ox
+                origin_y = float(origin[1]) + crop_oy
                 dx = float(te.get("dx", 0.0))
                 dy = float(te.get("dy", 0.0))
                 lines = new_text.splitlines() or [new_text]
                 align = te.get("align", "left")
                 if len(lines) == 1 and align == "left":
-                    pt = pymupdf.Point(float(origin[0]) + dx, float(origin[1]) + dy)
+                    pt = pymupdf.Point(origin_x + dx, origin_y + dy)
                     page.insert_text(pt, lines[0], fontsize=fsize, color=color, **fkwargs)
                 else:
                     box_w = max(bbox.width, max(len(ln) for ln in lines) * fsize * 0.65 + 20)
                     box_h = max(bbox.height, len(lines) * fsize * 1.45 + 8)
-                    bx0 = float(origin[0]) + dx
-                    by0 = float(origin[1]) - fsize * 0.85 + dy
+                    bx0 = origin_x + dx
+                    by0 = origin_y - fsize * 0.85 + dy
                     align_map = {
                         "left": pymupdf.TEXT_ALIGN_LEFT,
                         "center": pymupdf.TEXT_ALIGN_CENTER,

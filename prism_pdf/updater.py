@@ -179,8 +179,17 @@ def check_for_updates(
         }
 
     data = resp.json()
-    rel = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else None)
-    if not rel:
+    if isinstance(data, list):
+        candidates = [
+            r for r in data
+            if isinstance(r, dict) and not r.get("draft") and (include_prerelease or not r.get("prerelease"))
+        ]
+    elif isinstance(data, dict):
+        candidates = [data]
+    else:
+        candidates = []
+
+    if not candidates:
         return {
             "ok": True,
             "configured": True,
@@ -190,13 +199,44 @@ def check_for_updates(
             "message": "No releases published yet.",
         }
 
+    # Pick the newest release that actually ships a Windows .exe installer so
+    # Android-only releases (e.g. APK-only tags in the same repo) never prompt Windows users.
+    rel = candidates[0]
+    installer = select_installer_asset(rel.get("assets") or [])
+    if installer is None and not isinstance(data, list):
+        try:
+            list_resp = requests.get(
+                f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                headers=_headers(token),
+                timeout=timeout,
+            )
+            if list_resp.ok and isinstance(list_resp.json(), list):
+                win_candidates = [
+                    r for r in list_resp.json()
+                    if isinstance(r, dict)
+                    and not r.get("draft")
+                    and (include_prerelease or not r.get("prerelease"))
+                    and select_installer_asset(r.get("assets") or []) is not None
+                ]
+                if win_candidates:
+                    rel = win_candidates[0]
+                    installer = select_installer_asset(rel.get("assets") or [])
+        except requests.RequestException:
+            pass
+    elif installer is None:
+        for cand in candidates:
+            cand_inst = select_installer_asset(cand.get("assets") or [])
+            if cand_inst is not None:
+                rel = cand
+                installer = cand_inst
+                break
+
     tag = str(rel.get("tag_name") or rel.get("name") or "")
     cur_v = parse_semver(current_version)
     latest_v = parse_semver(tag)
-    update_available = bool(cur_v and latest_v and latest_v > cur_v)
+    update_available = bool(cur_v and latest_v and latest_v > cur_v and installer is not None)
 
     assets = rel.get("assets") or []
-    installer = select_installer_asset(assets)
     expected_sha = _extract_expected_sha256(installer, assets, token) if (installer and update_available) else None
 
     return {

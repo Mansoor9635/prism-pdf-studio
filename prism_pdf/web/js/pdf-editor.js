@@ -32,12 +32,14 @@ window.PrismEditor = (() => {
     const isActiveTab = tabCtx.isActiveTab || (() => true);
 
     const chromeSettings = window.PrismChrome?.getSettings?.() || {};
+    const restored = tabCtx.initialEditorState || null;
     const state = {
       fileInfo,
       zoom: chromeSettings.defaultZoom === "100" ? 1.0 : 1.15,
+      autoFitMode: chromeSettings.defaultZoom === "fit-page" ? "fit-page" : (chromeSettings.defaultZoom === "100" ? null : "fit-width"),
       viewMode: chromeSettings.defaultPageMode === "single" ? "single" : "scroll", // scroll | single
       readingMode: false,
-      activeTool: mode === "pdf-forms" ? "form_text" : mode === "sign-pdf" ? "sign" : "text",
+      activeTool: mode === "pdf-forms" ? "form_text" : mode === "sign-pdf" ? "sign" : "select",
       subStyle: {
         fontId: "helv",
         fontDisplayName: "Helvetica",
@@ -75,15 +77,15 @@ window.PrismEditor = (() => {
       showAnnotations: true,
       formFillMode: mode === "sign-pdf",
       flattenOnSave: mode === "sign-pdf",
-      objects: [],
-      whiteouts: [],
-      textEdits: {},
-      newFields: [],
-      widgetValues: {},
-      deletedWidgets: [],
-      findReplace: [],
-      addedAttachments: [],
-      deletedAttachments: [],
+      objects: restored?.objects ? JSON.parse(JSON.stringify(restored.objects)) : [],
+      whiteouts: restored?.whiteouts ? JSON.parse(JSON.stringify(restored.whiteouts)) : [],
+      textEdits: restored?.textEdits ? JSON.parse(JSON.stringify(restored.textEdits)) : {},
+      newFields: restored?.newFields ? JSON.parse(JSON.stringify(restored.newFields)) : [],
+      widgetValues: restored?.widgetValues ? JSON.parse(JSON.stringify(restored.widgetValues)) : {},
+      deletedWidgets: restored?.deletedWidgets ? JSON.parse(JSON.stringify(restored.deletedWidgets)) : [],
+      findReplace: restored?.findReplace ? JSON.parse(JSON.stringify(restored.findReplace)) : [],
+      addedAttachments: restored?.addedAttachments ? JSON.parse(JSON.stringify(restored.addedAttachments)) : [],
+      deletedAttachments: restored?.deletedAttachments ? JSON.parse(JSON.stringify(restored.deletedAttachments)) : [],
       existingComments: null,
       selectedUid: null,
       recentColors: [],
@@ -247,9 +249,10 @@ window.PrismEditor = (() => {
       <div class="editor-shell">
         <div class="editor-toolbar" id="edToolbar" role="toolbar" aria-label="PDF tools">
           <div class="toolbar-groups">
-            <!-- Group 1: View -->
-            <div class="tb-group" role="group" aria-label="View">
+            <!-- Group 1: View & Select (PDF-first default) -->
+            <div class="tb-group" role="group" aria-label="View and select">
               <button class="ed-tool-btn icon-only" id="edToggleLeftBtn" title="Toggle side panel" aria-label="Toggle navigation panel">${iconSvg("sidebarLeft", 18, "currentColor")}</button>
+              <button class="ed-tool-btn" data-edtool="select" title="View document and select text" aria-label="Select text and view">${iconSvg("cursor", 16, "currentColor")}<span>Select</span></button>
               <button class="ed-tool-btn icon-only ed-hide-sm" id="tbRotatePageBtn" title="Rotate page 90° clockwise" aria-label="Rotate current page">${iconSvg("rotateRight", 18, "currentColor")}</button>
             </div>
             <span class="tb-sep"></span>
@@ -431,15 +434,18 @@ window.PrismEditor = (() => {
     const sbPageDims = container.querySelector("#sbPageDims");
     const sbStatusNote = container.querySelector("#sbStatusNote");
 
+    let resizeFitTimer = null;
     function cleanupEditor() {
       clearFloatingUI(false);
       if (pageObserver) { pageObserver.disconnect(); pageObserver = null; }
       if (thumbObserver) { thumbObserver.disconnect(); thumbObserver = null; }
       clearTimeout(zoomDebounceTimer);
+      clearTimeout(resizeFitTimer);
       cancelSearch().catch(() => {});
       if (state.fileInfo.docId) call("cancelStaleRenders", state.fileInfo.docId, renderToken + 100).catch(() => {});
       window.removeEventListener("keydown", onEditorKeydown);
       window.removeEventListener("mousedown", onWindowClickClosePopovers);
+      window.removeEventListener("resize", onResizeRefit);
     }
 
     updateTab({
@@ -522,7 +528,8 @@ window.PrismEditor = (() => {
       });
       syncToolInkEcho();
       const label = {
-        text: "Click text to edit, or empty space to add",
+        select: "Viewing PDF · drag to select text or choose Edit text",
+        text: "Text editor · click text to edit, or empty space to add",
         whiteout: "Drag area to cover or redact",
         link: "Drag area to add link",
         sign: state.activeSignatureDataUrl ? "Click page to place signature" : "Select Sign to draw or upload",
@@ -1100,8 +1107,10 @@ window.PrismEditor = (() => {
       overlay.innerHTML = "";
       renderSearchRects(overlay, pIdx);
 
-      // 1. Existing PDF Text Layer (Selectable + Click-to-Edit Inline like Sejda)
-      if (state.activeTool === "text" && pg.rotation === 0 && pdata.spans && pdata.spans.length) {
+      // 1. Existing PDF Text Layer (clean selectable reading layer in "select", Sejda click-to-edit in "text")
+      const isTextEditMode = state.activeTool === "text";
+      const isSelectMode = state.activeTool === "select";
+      if ((isTextEditMode || isSelectMode) && pg.rotation === 0 && pdata.spans && pdata.spans.length) {
         const textLayer = document.createElement("div");
         textLayer.className = "editor-text-layer";
         const spanLookup = new Map();
@@ -1132,7 +1141,7 @@ window.PrismEditor = (() => {
           }
 
           const div = document.createElement("div");
-          div.className = `pdf-span-hitbox ${edited ? "edited" : ""}`;
+          div.className = `pdf-span-hitbox ${isSelectMode ? "view-only" : ""} ${edited ? "edited" : ""}`;
           div.dataset.spanId = sp.id;
           div.style.left = `${x0 * state.zoom}px`;
           div.style.top = `${y0 * state.zoom}px`;
@@ -1144,12 +1153,14 @@ window.PrismEditor = (() => {
           div.style.fontStyle = sp.italic ? "italic" : "normal";
           div.textContent = sp.text;
 
-          div.addEventListener("mouseenter", () => {
-            if (!edited) sbStatusNote.textContent = `${sp.fontDisplayName || sp.font} · ${sp.size} pt${sp.bold ? " · Bold" : ""}${sp.italic ? " · Italic" : ""}`;
-          });
-          div.addEventListener("mouseleave", () => {
-            if (!edited && state.activeTool === "text") sbStatusNote.textContent = "Click text to edit, or empty space to add";
-          });
+          if (isTextEditMode) {
+            div.addEventListener("mouseenter", () => {
+              if (!edited) sbStatusNote.textContent = `${sp.fontDisplayName || sp.font} · ${sp.size} pt${sp.bold ? " · Bold" : ""}${sp.italic ? " · Italic" : ""}`;
+            });
+            div.addEventListener("mouseleave", () => {
+              if (!edited && state.activeTool === "text") sbStatusNote.textContent = "Text editor · click text to edit, or empty space to add";
+            });
+          }
 
           let downX = 0, downY = 0;
           div.addEventListener("mousedown", (e) => {
@@ -1164,8 +1175,9 @@ window.PrismEditor = (() => {
             const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
             const sel = window.getSelection();
             const selText = sel ? sel.toString() : "";
-            if (dist >= 8 && selText.trim().length >= 2) showSelectionActionBar(overlay, pg, pdata, sel, spanLookup);
-            else {
+            if (dist >= 8 && selText.trim().length >= 2) {
+              showSelectionActionBar(overlay, pg, pdata, sel, spanLookup);
+            } else if (isTextEditMode) {
               if (sel) sel.removeAllRanges();
               openInlineSpanEditor(overlay, pg, pdata, sp, div);
             }
@@ -1918,6 +1930,12 @@ window.PrismEditor = (() => {
         const xPt = (e.clientX - rect.left) / state.zoom, yPt = (e.clientY - rect.top) / state.zoom;
         const toolName = state.activeTool;
 
+        if (toolName === "select") {
+          const sel = window.getSelection();
+          if (sel) sel.removeAllRanges();
+          return;
+        }
+
         if (toolName === "text") {
           snapshot();
           const newObj = {
@@ -2069,10 +2087,15 @@ window.PrismEditor = (() => {
         card.querySelector("#sigTabDraw").onclick = showDraw;
         card.querySelector("#sigTabType").onclick = showType;
         card.querySelector("#sigTabUpload").onclick = async () => {
-          const picked = await call("pickFiles", "images", false); if (!picked.length) return;
-          const img = new Image();
-          img.onload = () => { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0); state.activeSignatureDataUrl = c.toDataURL("image/png"); setActiveTool("sign"); close(); };
-          img.src = `file:///${picked[0].replace(/\\/g, "/")}`;
+          const picked = await call("pickFiles", "images", false);
+          if (!picked.length) return;
+          const res = await call("readImageAsDataUrl", picked[0]);
+          if (!res || !res.ok || !res.dataUrl) {
+            return toast(res?.error || "Could not load signature image.", "error");
+          }
+          state.activeSignatureDataUrl = res.dataUrl;
+          setActiveTool("sign");
+          close();
         };
       });
     }
@@ -2162,38 +2185,65 @@ window.PrismEditor = (() => {
     }
 
     /* ---------------- Zoom & Fit Controls (Focal-Point Anchored) ---------------- */
-    function setZoom(nextZoom, immediateRender = false, anchorClient = null) {
+    function setZoom(nextZoom, immediateRender = false, anchorClient = null, preserveTop = false) {
       const prevZoom = state.zoom || 1;
-      const clamped = Math.max(0.5, Math.min(2.4, +nextZoom.toFixed(2)));
+      const clamped = Math.max(0.25, Math.min(4.0, +nextZoom.toFixed(2)));
       const ratio = clamped / prevZoom;
       const rect = scrollEl.getBoundingClientRect();
+      const shouldAnchor = Boolean(anchorClient) || (!preserveTop && scrollEl.scrollTop > 12);
       const focalX = anchorClient ? (anchorClient.x - rect.left) : scrollEl.clientWidth / 2;
       const focalY = anchorClient ? (anchorClient.y - rect.top) : scrollEl.clientHeight / 2;
-      const targetContentX = (scrollEl.scrollLeft + focalX) * ratio - focalX;
-      const targetContentY = (scrollEl.scrollTop + focalY) * ratio - focalY;
+      const targetContentX = shouldAnchor ? (scrollEl.scrollLeft + focalX) * ratio - focalX : 0;
+      const targetContentY = shouldAnchor ? (scrollEl.scrollTop + focalY) * ratio - focalY : 0;
 
       state.zoom = clamped;
       container.querySelector("#edZoomLbl").textContent = `${Math.round(clamped * 100)}%`;
-      container.querySelector("#edZoomSlider").value = Math.round(clamped * 100);
+      container.querySelector("#edZoomSlider").value = Math.max(50, Math.min(240, Math.round(clamped * 100)));
       scrollEl.querySelectorAll(".editor-page-wrapper").forEach((wrap) => {
         const pg = state.pages[Number(wrap.dataset.pidx)]; if (!pg) return;
         wrap.style.width = `${(pg.rotation % 180 === 90 ? pg.height : pg.width) * clamped}px`;
         wrap.style.height = `${(pg.rotation % 180 === 90 ? pg.width : pg.height) * clamped}px`;
       });
-      if (Math.abs(ratio - 1) > 0.001) {
+      if (shouldAnchor && Math.abs(ratio - 1) > 0.001) {
         scrollEl.scrollLeft = Math.max(0, targetContentX);
         scrollEl.scrollTop = Math.max(0, targetContentY);
+      } else if (preserveTop) {
+        scrollEl.scrollLeft = 0;
+        scrollEl.scrollTop = 0;
       }
       clearTimeout(zoomDebounceTimer);
       if (immediateRender) {
         buildCanvasSlots();
-        if (Math.abs(ratio - 1) > 0.001) {
-          requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (preserveTop) {
+            scrollEl.scrollLeft = 0;
+            scrollEl.scrollTop = 0;
+          } else if (shouldAnchor && Math.abs(ratio - 1) > 0.001) {
             scrollEl.scrollLeft = Math.max(0, targetContentX);
             scrollEl.scrollTop = Math.max(0, targetContentY);
-          });
-        }
+          }
+        });
       } else zoomDebounceTimer = setTimeout(() => buildCanvasSlots(), 140);
+    }
+
+    function applyFitWidth(capForBoot = false, preserveTop = false) {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg) return;
+      const wPt = pg.rotation % 180 === 90 ? pg.height : pg.width;
+      const raw = Math.max(240, scrollEl.clientWidth - 64) / Math.max(1, wPt);
+      setZoom(capForBoot ? Math.min(1.32, raw) : raw, true, null, preserveTop);
+    }
+
+    function applyFitPage(preserveTop = false) {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg) return;
+      const wPt = pg.rotation % 180 === 90 ? pg.height : pg.width;
+      const hPt = pg.rotation % 180 === 90 ? pg.width : pg.height;
+      const z = Math.min(
+        Math.max(240, scrollEl.clientWidth - 64) / Math.max(1, wPt),
+        Math.max(220, scrollEl.clientHeight - 48) / Math.max(1, hPt),
+      );
+      setZoom(z, true, null, preserveTop);
     }
 
     /* ---------------- Popover & Toolbar Bindings ---------------- */
@@ -2242,15 +2292,30 @@ window.PrismEditor = (() => {
 
     const triggerInsertImage = async () => {
       closeToolbarPopovers();
-      const picked = await call("pickFiles", "images", false); if (!picked.length) return;
+      const picked = await call("pickFiles", "images", false);
+      if (!picked.length) return;
+      const res = await call("readImageAsDataUrl", picked[0]);
+      if (!res || !res.ok || !res.dataUrl) {
+        return toast(res?.error || "Could not load selected image.", "error");
+      }
       const img = new Image();
       img.onload = () => {
-        const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0);
-        const pg = state.pages[state.activePageIdx], ratio = img.height / Math.max(1, img.width);
-        snapshot(); state.objects.push({ uid: `img_${Date.now()}`, pageUid: pg.uid, kind: "image", bbox: [60, 60, 240, 60 + 180 * ratio], dataUrl: c.toDataURL("image/png"), keepAspect: true });
-        refreshHydratedPages(); toast("Image inserted.", "success");
+        const pg = state.pages[state.activePageIdx];
+        const ratio = img.height / Math.max(1, img.width);
+        snapshot();
+        state.objects.push({
+          uid: `img_${Date.now()}`,
+          pageUid: pg.uid,
+          kind: "image",
+          bbox: [60, 60, 240, 60 + 180 * ratio],
+          dataUrl: res.dataUrl,
+          keepAspect: true,
+        });
+        refreshHydratedPages();
+        toast("Image inserted.", "success");
       };
-      img.src = `file:///${picked[0].replace(/\\/g, "/")}`;
+      img.onerror = () => toast("Selected file could not be decoded as an image.", "error");
+      img.src = res.dataUrl;
     };
     toolbarEl.querySelector("#edImageBtn").onclick = triggerInsertImage;
 
@@ -2270,20 +2335,21 @@ window.PrismEditor = (() => {
     container.querySelector("#sbPrevPage").onclick = () => jumpToPage(state.activePageIdx - 1);
     container.querySelector("#sbNextPage").onclick = () => jumpToPage(state.activePageIdx + 1);
     container.querySelector("#edPageJump").onchange = (e) => jumpToPage((Number(e.target.value) || 1) - 1);
-    container.querySelector("#edZoomOut").onclick = () => setZoom(state.zoom - 0.15, true);
-    container.querySelector("#edZoomIn").onclick = () => setZoom(state.zoom + 0.15, true);
-    container.querySelector("#edZoomSlider").oninput = (e) => setZoom(Number(e.target.value) / 100, false);
+    container.querySelector("#edZoomOut").onclick = () => { state.autoFitMode = null; setZoom(state.zoom - 0.15, true); };
+    container.querySelector("#edZoomIn").onclick = () => { state.autoFitMode = null; setZoom(state.zoom + 0.15, true); };
+    container.querySelector("#edZoomSlider").oninput = (e) => { state.autoFitMode = null; setZoom(Number(e.target.value) / 100, false); };
     scrollEl.addEventListener("wheel", (e) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
+      state.autoFitMode = null;
       const step = e.deltaY < 0 ? 0.12 : -0.12;
       setZoom(state.zoom + step, false, { x: e.clientX, y: e.clientY });
     }, { passive: false });
 
     container.querySelector("#sbModeScroll").onclick = () => { state.viewMode = "scroll"; container.querySelector("#sbModeScroll").classList.add("active"); container.querySelector("#sbModeSingle").classList.remove("active"); buildCanvasSlots(); };
     container.querySelector("#sbModeSingle").onclick = () => { state.viewMode = "single"; container.querySelector("#sbModeSingle").classList.add("active"); container.querySelector("#sbModeScroll").classList.remove("active"); buildCanvasSlots(); };
-    container.querySelector("#sbFitWidth").onclick = () => { const pg = state.pages[state.activePageIdx]; if (!pg) return; setZoom(Math.max(300, scrollEl.clientWidth - 64) / (pg.rotation % 180 === 90 ? pg.height : pg.width), true); };
-    container.querySelector("#sbFitPage").onclick = () => { const pg = state.pages[state.activePageIdx]; if (!pg) return; const wPt = pg.rotation % 180 === 90 ? pg.height : pg.width, hPt = pg.rotation % 180 === 90 ? pg.width : pg.height; setZoom(Math.min(Math.max(300, scrollEl.clientWidth - 64) / wPt, Math.max(240, scrollEl.clientHeight - 48) / hPt), true); };
+    container.querySelector("#sbFitWidth").onclick = () => { state.autoFitMode = "fit-width"; applyFitWidth(false, scrollEl.scrollTop <= 12); };
+    container.querySelector("#sbFitPage").onclick = () => { state.autoFitMode = "fit-page"; applyFitPage(scrollEl.scrollTop <= 12); };
 
     /* Save */
     function handleSaveClick() {
@@ -2327,9 +2393,20 @@ window.PrismEditor = (() => {
           flatten: Boolean(state.flattenOnSave),
         },
       };
+      const editorSnapshot = {
+        objects: state.objects,
+        whiteouts: state.whiteouts,
+        textEdits: state.textEdits,
+        newFields: state.newFields,
+        widgetValues: state.widgetValues,
+        deletedWidgets: state.deletedWidgets,
+        findReplace: state.findReplace,
+        addedAttachments: state.addedAttachments,
+        deletedAttachments: state.deletedAttachments,
+      };
       setSavingState(true);
       cleanupEditor();
-      onSubmit(payload);
+      onSubmit(payload, editorSnapshot);
     }
 
     /* Keyboard Shortcuts (Scoped to active tab only) */
@@ -2381,6 +2458,16 @@ window.PrismEditor = (() => {
       };
     }
 
+    const onResizeRefit = () => {
+      if (!container.querySelector(".editor-shell") || !isActiveTab() || !state.autoFitMode) return;
+      clearTimeout(resizeFitTimer);
+      resizeFitTimer = setTimeout(() => {
+        if (state.autoFitMode === "fit-width") applyFitWidth(true, scrollEl.scrollTop <= 12);
+        else if (state.autoFitMode === "fit-page") applyFitPage(scrollEl.scrollTop <= 12);
+      }, 120);
+    };
+    window.addEventListener("resize", onResizeRefit);
+
     /* Boot */
     if (chromeSettings.defaultLeftPanel === false) {
       state.leftOpen = false;
@@ -2391,10 +2478,11 @@ window.PrismEditor = (() => {
     renderLeftRail();
     buildCanvasSlots();
     renderInspector();
-    if (chromeSettings.defaultZoom === "fit-width") {
-      setTimeout(() => container.querySelector("#sbFitWidth")?.click(), 80);
+    if (restored) markDirty();
+    if (chromeSettings.defaultZoom === "fit-width" || !chromeSettings.defaultZoom) {
+      requestAnimationFrame(() => applyFitWidth(true, true));
     } else if (chromeSettings.defaultZoom === "fit-page") {
-      setTimeout(() => container.querySelector("#sbFitPage")?.click(), 80);
+      requestAnimationFrame(() => applyFitPage(true));
     }
   }
 

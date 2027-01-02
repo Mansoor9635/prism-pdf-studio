@@ -542,9 +542,8 @@ window.PrismHub = (() => {
               <div class="hub-empty-icon">${iconSvg("file", 20, "var(--text-secondary)")}</div>
               <div class="hub-empty-body">
                 <div class="hub-empty-title">No recent documents</div>
-                <div class="hub-empty-sub">Open a file to start working with PrismPDF Studio.</div>
+                <div class="hub-empty-sub">Files you open or create will appear here for quick access.</div>
               </div>
-              <button type="button" class="btn-primary" id="homeEmptyOpenBtn">Open a document</button>
             </div>
           `}
         </section>
@@ -1055,6 +1054,13 @@ window.PrismHub = (() => {
           if (e.target.closest("button")) return;
           openDocumentRow(row.dataset.openOut, false);
         };
+        row.onkeydown = (e) => {
+          if (e.target.closest("button")) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openDocumentRow(row.dataset.openOut, false);
+          }
+        };
       });
       wrap.querySelectorAll("[data-hist-reveal]").forEach((b) => {
         b.onclick = (e) => { e.stopPropagation(); call("openInExplorer", b.dataset.histReveal); };
@@ -1101,8 +1107,23 @@ window.PrismHub = (() => {
       ["about", "About and updates", "info"],
     ];
 
-    const visibleCats = settingsSearch.trim()
-      ? cats.filter(([, lbl]) => lbl.toLowerCase().includes(settingsSearch.trim().toLowerCase()) || activeSettingsCat === "shortcuts")
+    const SETTINGS_INDEX = {
+      general: ["startup screen", "home", "all tools", "my files", "default blank pdf size", "a4", "letter", "legal", "recent files shown", "quick actions", "restore defaults"],
+      appearance: ["theme mode", "system", "light", "dark", "high contrast", "windows accent color", "accent color", "emerald", "blue", "periwinkle", "violet", "rose", "amber", "teal", "slate", "custom color", "interface density", "compact", "comfortable", "reduce motion", "animations"],
+      editor: ["default zoom", "fit width", "fit page", "100%", "actual size", "default page display", "continuous scroll", "single page", "navigation panel", "thumbnails", "sidebar"],
+      storage: ["output folder", "default output folder", "clear recent", "clear history", "files and storage", "explorer"],
+      shortcuts: SHORTCUTS_LIST.flatMap(([a, k, d]) => [a.toLowerCase(), k.toLowerCase(), d.toLowerCase()]),
+      privacy: ["offline", "local document processing", "network requests", "clear stored local lists", "clear local data", "privacy"],
+      accessibility: ["high contrast", "reduce motion", "animations", "interface density", "compact", "comfortable", "accessibility"],
+      about: ["version", "updates", "check for updates", "github", "release", "auto check", "open source", "license", "about"],
+    };
+
+    const qTrim = settingsSearch.trim().toLowerCase();
+    const visibleCats = qTrim
+      ? cats.filter(([id, lbl]) =>
+          lbl.toLowerCase().includes(qTrim)
+          || (SETTINGS_INDEX[id] || []).some((kw) => kw.includes(qTrim))
+        )
       : cats;
 
     content.innerHTML = `
@@ -1129,11 +1150,33 @@ window.PrismHub = (() => {
 
     content.querySelector("#setSearchInp").oninput = (e) => {
       settingsSearch = e.target.value;
-      const pane = content.querySelector("#settingsBodyPane");
-      if (settingsSearch.trim() && SHORTCUTS_LIST.some(([a, s]) => a.toLowerCase().includes(settingsSearch.toLowerCase()) || s.toLowerCase().includes(settingsSearch.toLowerCase()))) {
-        activeSettingsCat = "shortcuts";
+      const q = settingsSearch.trim().toLowerCase();
+      const matched = q
+        ? cats.filter(([id, lbl]) =>
+            lbl.toLowerCase().includes(q)
+            || (SETTINGS_INDEX[id] || []).some((kw) => kw.includes(q))
+          )
+        : cats;
+      if (q && matched.length && !matched.some(([id]) => id === activeSettingsCat)) {
+        activeSettingsCat = matched[0][0];
       }
-      renderSettingsBody(pane, () => renderSettingsView(content, shellEl));
+      const catListEl = content.querySelector(".settings-cat-list");
+      if (catListEl) {
+        catListEl.innerHTML = (matched.length ? matched : cats).map(([id, lbl, ic]) => `
+          <button type="button" class="hub-nav-item ${activeSettingsCat === id ? "active" : ""}" data-scat="${id}">
+            <span class="hub-nav-icon">${iconSvg(ic, 15, "currentColor")}</span>
+            <span class="hub-nav-label">${escHtml(lbl)}</span>
+          </button>
+        `).join("");
+        catListEl.querySelectorAll("[data-scat]").forEach((btn) => {
+          btn.onclick = () => {
+            activeSettingsCat = btn.dataset.scat;
+            catListEl.querySelectorAll("[data-scat]").forEach((b) => b.classList.toggle("active", b.dataset.scat === activeSettingsCat));
+            renderSettingsBody(content.querySelector("#settingsBodyPane"), () => renderSettingsView(content, shellEl));
+          };
+        });
+      }
+      renderSettingsBody(content.querySelector("#settingsBodyPane"), () => renderSettingsView(content, shellEl));
     };
     content.querySelectorAll("[data-scat]").forEach((btn) => {
       btn.onclick = () => {
@@ -1690,6 +1733,16 @@ window.PrismHub = (() => {
     inp.value = "";
     inp.placeholder = "Search tools, files, settings or shortcuts…";
     let selIdx = 0;
+
+    // Lazily populate output files so Ctrl+K always finds them even before visiting My files.
+    if (!cachedFiles.length) {
+      call("listMyFiles").then((res) => {
+        if (res && Array.isArray(res.files)) {
+          cachedFiles = res.files;
+          if (!modal.classList.contains("hidden") && inp.value.trim()) draw();
+        }
+      }).catch(() => {});
+    }
 
     const suggestions = ["Make a PDF smaller", "Combine documents", "Remove a page", "Add a signature", "Export as an image"];
     const commands = [

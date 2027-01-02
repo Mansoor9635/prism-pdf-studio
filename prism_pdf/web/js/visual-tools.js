@@ -703,8 +703,8 @@ window.PrismVisualTools = (() => {
     const info = filesInfo[0];
     const url = await call("getPageUrl", info.path, 0, 120, 0);
     const state = {
-      type: "text", text: "CONFIDENTIAL", fontSize: 42, color: "var(--paper-muted)",
-      opacity: 0.35, angle: -35, position: "center", layer: "over", pages: "all", imagePath: "",
+      type: "text", text: "CONFIDENTIAL", fontSize: 42, color: "#64748b",
+      opacity: 0.35, angle: -35, position: "center", layer: "over", pages: "all", imagePath: "", imageDataUrl: "",
     };
 
     stage.innerHTML = `
@@ -718,8 +718,8 @@ window.PrismVisualTools = (() => {
 
     function updatePreview() {
       const ov = stage.querySelector("#wmPreviewOverlay");
-      if (state.type === "image" && state.imagePath) {
-        ov.innerHTML = `<img src="file:///${state.imagePath.replace(/\\/g, "/")}" style="max-width:55%;opacity:${state.opacity};transform:rotate(${state.angle}deg);" />`;
+      if (state.type === "image" && state.imageDataUrl) {
+        ov.innerHTML = `<img src="${state.imageDataUrl}" style="max-width:55%;opacity:${state.opacity};transform:rotate(${state.angle}deg);" />`;
       } else {
         ov.innerHTML = `<div style="font-size:${state.fontSize * 0.75}px;font-weight:700;color:${state.color};opacity:${state.opacity};transform:rotate(${state.angle}deg);white-space:nowrap;">${escHtml(state.text)}</div>`;
       }
@@ -770,7 +770,13 @@ window.PrismVisualTools = (() => {
         p.innerHTML = `<button class="btn-secondary" id="wmPickImg">Choose Watermark Image...</button><div id="wmImgName" class="field-label">${state.imagePath ? escHtml(state.imagePath.split(/[\\/]/).pop()) : "No image selected"}</div>`;
         p.querySelector("#wmPickImg").onclick = async () => {
           const picked = await call("pickFiles", "images", false);
-          if (picked.length) { state.imagePath = picked[0]; renderTypePanel(); updatePreview(); }
+          if (picked.length) {
+            state.imagePath = picked[0];
+            const res = await call("readImageAsDataUrl", picked[0]);
+            state.imageDataUrl = res && res.ok ? res.dataUrl : "";
+            renderTypePanel();
+            updatePreview();
+          }
         };
       }
     }

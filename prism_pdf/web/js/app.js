@@ -21,7 +21,7 @@
   const TE = window.PrismThemeEngine;
 
   const appState = {
-    version: "1.3.0",
+    version: "1.7.0",
     defaultRepo: "",
     categories: [],
     hubCategories: [],
@@ -41,10 +41,10 @@
     history: [],
     settings: {
       theme: "dark",
-      themeMode: "system", // system | light | dark | high-contrast
+      themeMode: "dark", // system | light | dark | high-contrast
       accentSource: "preset", // preset | custom | system
-      presetAccentId: "prism_blue",
-      customAccentHex: "#509CF8",
+      presetAccentId: "emerald",
+      customAccentHex: "#20BF91",
       pinnedQuickToolIds: [
         "pdf-editor",
         "sign-pdf",
@@ -440,12 +440,13 @@
       isActiveTab: () => appState.activeTabId === tabId,
     });
     if (firstFile && firstFile.path) {
-      recordRecentDoc(firstFile, tool.name || "Opened");
+      recordRecentDoc(firstFile, tool.id === "pdf-editor" ? "Opened" : (tool.name || "Opened"));
     }
   }
 
   async function createBlankAndOpen() {
-    const info = await call("createBlankDocument", "A4");
+    const size = appState.settings.defaultBlankSize || "A4";
+    const info = await call("createBlankDocument", size);
     await recordRecentDoc(info, "Created");
     launchTool("pdf-editor", [info]);
   }
@@ -785,7 +786,7 @@
   async function init() {
     setupGlobalChrome();
     const boot = await call("getBootstrapData");
-    appState.version = boot.version || "1.3.0";
+    appState.version = boot.version || "1.7.0";
     appState.defaultRepo = boot.defaultRepo || "";
     appState.categories = boot.categories || [];
     appState.hubCategories = boot.hubCategories || [];

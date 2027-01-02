@@ -118,7 +118,8 @@ window.PrismRunner = (() => {
       const blankBtn = container.querySelector("#tlBlankBtn");
       if (blankBtn) {
         blankBtn.onclick = async () => {
-          const info = await call("createBlankDocument", "A4");
+          const size = window.PrismChrome?.getSettings?.()?.defaultBlankSize || "A4";
+          const info = await call("createBlankDocument", size);
           state.filesInfo = [info];
           state.step = "workspace";
           render();
@@ -129,6 +130,8 @@ window.PrismRunner = (() => {
       });
     }
 
+    let lastEditorSnapshot = null;
+
     function renderWorkspace() {
       if (tool.workspace === "editor" || tool.workspace === "fill_sign" || tool.workspace === "form_builder") {
         const f = state.filesInfo[0];
@@ -137,18 +140,23 @@ window.PrismRunner = (() => {
           container,
           tool,
           f,
-          (payload) => executeJob(payload),
+          (payload, snapshotState) => {
+            lastEditorSnapshot = snapshotState || null;
+            executeJob(payload);
+          },
           () => {
             releaseFiles(state.filesInfo);
             updateTab({ dirty: false, onSave: null, onPrint: null });
             state.step = "landing";
             state.filesInfo = [];
+            lastEditorSnapshot = null;
             render();
           },
           {
             updateTab,
             isActiveTab: context.isActiveTab || (() => true),
             launchTool: context.launchTool,
+            initialEditorState: lastEditorSnapshot,
           }
         );
         return;
@@ -481,6 +489,7 @@ window.PrismRunner = (() => {
         );
         if (res.history) context.setHistory(res.history);
         if (res.recents && context.setRecents) context.setRecents(res.recents);
+        lastEditorSnapshot = null;
         updateTab({ dirty: false });
         renderResults(res);
       } catch (err) {
