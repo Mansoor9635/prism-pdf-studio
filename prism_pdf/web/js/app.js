@@ -22,7 +22,7 @@
   const TE = window.PrismThemeEngine;
 
   const appState = {
-    version: "1.7.0",
+    version: "1.7.1",
     defaultRepo: "",
     categories: [],
     hubCategories: [],
@@ -793,7 +793,7 @@
   async function init() {
     setupGlobalChrome();
     const boot = await call("getBootstrapData");
-    appState.version = boot.version || "1.7.0";
+    appState.version = boot.version || "1.7.1";
     appState.defaultRepo = boot.defaultRepo || "";
     appState.categories = boot.categories || [];
     appState.hubCategories = boot.hubCategories || [];
